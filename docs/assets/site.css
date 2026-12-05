@@ -27,7 +27,7 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --nav-bar: 72px;
-  --strip: 44px; /* the Mutt & Mile banner above the nav bar */
+  --strip: 56px; /* the Mutt & Mile banner above the nav bar */
   --nav-h: calc(var(--strip) + var(--nav-bar) + var(--safe-top));
   --gutter: max(clamp(16px, 4.4vw, 64px), var(--safe-left), var(--safe-right));
   /* The left edge of the 1440px content column, for full-width bands (nav, hero, specs, teaser, footer). */
@@ -136,17 +136,17 @@ button, .btn, .nav-cta, .chips label, .toggle, summary {
 .topbar::before { content: ""; position: absolute; inset: calc(-1 * var(--safe-top)) 0 100% 0; background: var(--ink); }
 .topbar-gear {
   grid-column: 2; display: inline-flex; align-items: center; gap: 0.4em; min-height: 44px; white-space: nowrap;
-  font-size: 14px; color: var(--ground); text-decoration: none;
+  font-size: 17px; color: var(--ground); text-decoration: none;
 }
-.topbar-gear b { font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.topbar-gear b { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
 .topbar-gear .tb-arrow { display: inline-block; transition: transform 0.25s var(--ease-out); }
 .topbar-gear:active .tb-arrow { transform: translateX(3px); }
-.topbar-support { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 12px; margin: 0; white-space: nowrap; }
-.tb-lead { font-size: 13px; color: #5c554d; }
+.topbar-support { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 14px; margin: 0; white-space: nowrap; }
+.tb-lead { font-size: 15px; color: #5c554d; }
 .support-box {
-  display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 2px;
+  display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 2px;
   background: var(--ember); color: var(--on-ember); text-decoration: none;
-  font-size: 11px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.14em; text-transform: uppercase;
+  font-size: 13px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.14em; text-transform: uppercase;
   transition: background-color 0.2s, transform 0.15s var(--ease-out);
 }
 .support-box:active { background: var(--ember-hi); transform: scale(0.97); }
@@ -155,14 +155,28 @@ button, .btn, .nav-cta, .chips label, .toggle, summary {
   .topbar-gear:hover .tb-arrow { transform: translateX(3px); }
   .support-box:hover { background: var(--ember-hi); }
 }
-@media (max-width: 1100px) { .tb-lead { display: none; } }
-/* Narrower: the gear link at the left, the button at the right. */
-@media (max-width: 760px) {
+@media (max-width: 1299px) { .tb-lead { display: none; } }
+/* Too narrow to centre the gear link: it moves to the left, the button stays at the right. */
+@media (max-width: 944px) {
   .topbar { grid-template-columns: 1fr auto; }
-  .topbar-gear { grid-column: 1; font-size: 13px; }
+  .topbar-gear { grid-column: 1; }
   .topbar-support { grid-column: 2; }
 }
-@media (max-width: 560px) { .tb-trip, .tb-name { display: none; } }
+/* Phones: a little shorter, since the banner stays on screen while scrolling. */
+@media (max-width: 760px) {
+  :root { --strip: 52px; }
+  .topbar { gap: 12px; }
+  .topbar-gear { font-size: 15px; }
+  .support-box { height: 36px; padding: 0 14px; font-size: 12px; }
+}
+@media (max-width: 620px) { .tb-trip, .tb-name { display: none; } }
+@media (max-width: 385px) { .tb-ask { display: none; } }
+/* Phones on their side are about 390px tall. */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --strip: 48px; }
+  .topbar-gear { font-size: 15px; }
+  .support-box { height: 34px; padding: 0 16px; font-size: 12px; }
+}
 /* Two layers that crossfade: a gradient can't fade into a flat colour, so swapping them would blink. */
 .nav::before, .nav::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.3s ease; }
 .nav::before { background: linear-gradient(180deg, rgba(11, 10, 9, 0.7), rgba(11, 10, 9, 0)); }
