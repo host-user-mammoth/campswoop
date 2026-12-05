@@ -340,11 +340,11 @@ function confirmationEmail(env, watch) {
     "Didn't sign up? Ignore this email and you won't hear from us again.", "", "CampSwoop · campswoop.com",
   ].join("\n");
   const html = emailHtml([
-    `<p class="cs-big" style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:26px;line-height:1.2;font-weight:700;color:#f4efe6">${esc(name)}</p>`,
+    `<p class="cs-big" style="margin:0 0 8px;font-family:${EMAIL_FONT};font-size:32px;line-height:1.15;font-weight:700;color:#f4efe6">${esc(name)}</p>`,
     para(`${esc(stay)}<br>Camping in: ${esc(rig(watch))}`),
     button(url, "Confirm my alert"),
     rule(),
-    para("Once you confirm, CampSwoop checks every 5 minutes and emails you the moment one site is free for every night of your stay.", "font-size:15px"),
+    para("Once you confirm, CampSwoop checks every 5 minutes and emails you the moment one site is free for every night of your stay.", "font-size:16px"),
   ], { kicker: "Confirm your alert", preheader: `Tap to confirm your alert for ${name}, ${shortDates(watch)}.` }) +
     emailFooter(`Didn't sign up? Ignore this email and you won't hear from us again.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
   return { subject, text, html };
@@ -366,18 +366,19 @@ function unsubscribeHeaders(env, watch) {
 }
 
 // The logo above a dark card in the site's colours, the same pieces alerts.py uses for alerts (keep the two in
-// step, class names included). Tables and inline styles, because email apps drop most CSS; the <style> in
-// emailDocument() only tightens things on phones, where apps that read it put the card edge to edge.
+// step, sizes and class names included). Tables and inline styles, because email apps drop most CSS; the <style>
+// in emailDocument() only changes things on phones, where apps that read it put the card edge to edge. The card
+// is 640 px on a computer; anything narrower than the card and its margins gets the phone layout.
 const EMAIL_FONT = "'Helvetica Neue',Helvetica,Arial,sans-serif";
-const EMAIL_LOGO = "https://campswoop.com/assets/email-logo.png"; // 3x PNG of the site's header lockup; email apps don't show SVG
+const EMAIL_LOGO = "https://campswoop.com/assets/email-logo.png"; // 528x72 PNG of the site's header lockup; email apps don't show SVG
 const EMAIL_CSS = `
-  @media only screen and (max-width: 600px) {
-    .cs-outer { padding: 18px 0 24px !important; }
-    .cs-head { padding: 0 20px 16px !important; }
-    .cs-card { padding: 26px 20px 10px !important; border-left: 0 !important; border-right: 0 !important; }
-    .cs-foot-outer { padding: 0 0 28px !important; }
+  @media only screen and (max-width: 680px) {
+    .cs-outer { padding: 20px 0 28px !important; }
+    .cs-head { padding: 0 20px 18px !important; }
+    .cs-card { padding: 30px 20px 14px !important; border-left: 0 !important; border-right: 0 !important; }
+    .cs-foot-outer { padding: 0 0 32px !important; }
     .cs-foot { padding: 0 20px !important; }
-    .cs-big { font-size: 24px !important; }
+    .cs-big { font-size: 26px !important; }
     .cs-btn { width: 100% !important; }
     .cs-btn a { display: block !important; text-align: center !important; }
   }`;
@@ -392,26 +393,26 @@ function emailDocument(body) {
 function emailHtml(parts, { kicker = "CampSwoop", preheader = "" } = {}) {
   const hidden = preheader ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${esc(preheader)}</div>` : "";
   return `${hidden}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b0a09" style="background:#0b0a09">` +
-    `<tr><td class="cs-outer" align="center" style="padding:28px 12px">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">` +
-    `<tr><td class="cs-head" style="padding:0 2px 18px"><a href="https://campswoop.com" style="text-decoration:none">` +
-    `<img src="${EMAIL_LOGO}" width="176" height="24" alt="CampSwoop" style="display:block;border:0;outline:none;color:#f4efe6;font-family:${EMAIL_FONT};font-size:14px;font-weight:700;letter-spacing:3px"></a></td></tr>` +
-    `<tr><td class="cs-card" bgcolor="#141210" style="background:#141210;border:1px solid #2e2a26;padding:30px 28px 14px;font-family:${EMAIL_FONT};font-size:16px;line-height:1.55;color:#f4efe6">` +
-    `<p style="margin:0 0 14px;font-family:${EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#ff6a3d">${esc(kicker)}</p>` +
+    `<tr><td class="cs-outer" align="center" style="padding:36px 16px">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px">` +
+    `<tr><td class="cs-head" style="padding:0 2px 20px"><a href="https://campswoop.com" style="text-decoration:none">` +
+    `<img src="${EMAIL_LOGO}" width="198" height="27" alt="CampSwoop" style="display:block;border:0;outline:none;color:#f4efe6;font-family:${EMAIL_FONT};font-size:15px;font-weight:700;letter-spacing:3px"></a></td></tr>` +
+    `<tr><td class="cs-card" bgcolor="#141210" style="background:#141210;border:1px solid #2e2a26;padding:40px 40px 20px;font-family:${EMAIL_FONT};font-size:17px;line-height:1.6;color:#f4efe6">` +
+    `<p style="margin:0 0 16px;font-family:${EMAIL_FONT};font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#ff6a3d">${esc(kicker)}</p>` +
     `${parts.join("")}</td></tr></table></td></tr></table>`;
 }
 
 // Small print under the card, lined up with the logo: the stop and manage links under alerts, or a note.
 function emailFooter(htmlText) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b0a09" style="background:#0b0a09">` +
-    `<tr><td class="cs-foot-outer" align="center" style="padding:0 12px 28px">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">` +
-    `<tr><td class="cs-foot" style="padding:0 2px;font-family:${EMAIL_FONT};font-size:13px;line-height:1.6;color:#8f877c">${htmlText}</td></tr>` +
+    `<tr><td class="cs-foot-outer" align="center" style="padding:0 16px 36px">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px">` +
+    `<tr><td class="cs-foot" style="padding:0 2px;font-family:${EMAIL_FONT};font-size:14px;line-height:1.6;color:#8f877c">${htmlText}</td></tr>` +
     `</table></td></tr></table>`;
 }
 
 function para(htmlText, style = "") {
-  return `<p style="margin:0 0 16px;font-family:${EMAIL_FONT};font-size:16px;line-height:1.55;color:#bdb4a8;${style}">${htmlText}</p>`;
+  return `<p style="margin:0 0 18px;font-family:${EMAIL_FONT};font-size:17px;line-height:1.6;color:#bdb4a8;${style}">${htmlText}</p>`;
 }
 
 function emailLink(url, label, color = "#f4efe6") {
@@ -419,14 +420,14 @@ function emailLink(url, label, color = "#f4efe6") {
 }
 
 function button(url, label) {
-  return `<table role="presentation" class="cs-btn" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr>` +
+  return `<table role="presentation" class="cs-btn" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 26px"><tr>` +
     `<td bgcolor="#ff4a1c" style="background:#ff4a1c;border-radius:2px">` +
-    `<a href="${esc(url)}" style="display:inline-block;padding:15px 26px;font-family:${EMAIL_FONT};font-size:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#170a05;text-decoration:none">${esc(label)}</a>` +
+    `<a href="${esc(url)}" style="display:inline-block;padding:18px 34px;font-family:${EMAIL_FONT};font-size:15px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#170a05;text-decoration:none">${esc(label)}</a>` +
     `</td></tr></table>`;
 }
 
 function rule() {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px"><tr>` +
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px"><tr>` +
     `<td style="border-top:1px solid #2e2a26;font-size:0;line-height:0;height:1px">&nbsp;</td></tr></table>`;
 }
 

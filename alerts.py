@@ -446,7 +446,8 @@ SOURCES = {"recgov": RecreationGov(), "firefly": Firefly(), "camis": Camis()}
 
 # The logo above a dark card in the site's colours (warm black, one ember accent), like the alert preview on
 # campswoop.com. Tables and inline styles, because email apps drop most CSS; the Worker's emails use the same
-# pieces and class names, and the Worker sends every email as a document whose <style> tightens it on phones.
+# pieces, sizes and class names (keep the two in step), and the Worker sends every email as a document whose
+# <style> puts the card edge to edge on phones.
 EMAIL_FONT = "'Helvetica Neue',Helvetica,Arial,sans-serif"
 EMAIL_LOGO = "https://campswoop.com/assets/email-logo.png"
 
@@ -456,14 +457,14 @@ def html_page(parts, kicker="CampSwoop", preheader=""):
     hidden = (f'<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">{html.escape(preheader)}</div>'
               if preheader else "")
     return (f'{hidden}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-            'bgcolor="#0b0a09" style="background:#0b0a09"><tr><td class="cs-outer" align="center" style="padding:28px 12px">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">'
-            '<tr><td class="cs-head" style="padding:0 2px 18px"><a href="https://campswoop.com" style="text-decoration:none">'
-            f'<img src="{EMAIL_LOGO}" width="176" height="24" alt="CampSwoop" style="display:block;border:0;outline:none;'
-            f'color:#f4efe6;font-family:{EMAIL_FONT};font-size:14px;font-weight:700;letter-spacing:3px"></a></td></tr>'
-            '<tr><td class="cs-card" bgcolor="#141210" style="background:#141210;border:1px solid #2e2a26;padding:30px 28px 14px;'
-            f'font-family:{EMAIL_FONT};font-size:16px;line-height:1.55;color:#f4efe6">'
-            f'<p style="margin:0 0 14px;font-family:{EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:3px;'
+            'bgcolor="#0b0a09" style="background:#0b0a09"><tr><td class="cs-outer" align="center" style="padding:36px 16px">'
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px">'
+            '<tr><td class="cs-head" style="padding:0 2px 20px"><a href="https://campswoop.com" style="text-decoration:none">'
+            f'<img src="{EMAIL_LOGO}" width="198" height="27" alt="CampSwoop" style="display:block;border:0;outline:none;'
+            f'color:#f4efe6;font-family:{EMAIL_FONT};font-size:15px;font-weight:700;letter-spacing:3px"></a></td></tr>'
+            '<tr><td class="cs-card" bgcolor="#141210" style="background:#141210;border:1px solid #2e2a26;padding:40px 40px 20px;'
+            f'font-family:{EMAIL_FONT};font-size:17px;line-height:1.6;color:#f4efe6">'
+            f'<p style="margin:0 0 16px;font-family:{EMAIL_FONT};font-size:13px;font-weight:700;letter-spacing:3px;'
             f'text-transform:uppercase;color:#ff6a3d">{html.escape(kicker)}</p>'
             f'{"".join(parts)}</td></tr></table></td></tr></table>')
 
@@ -504,7 +505,7 @@ def display_name(name):
 
 
 def para(text_html, style=""):
-    return (f'<p style="margin:0 0 16px;font-family:{EMAIL_FONT};font-size:16px;line-height:1.55;'
+    return (f'<p style="margin:0 0 18px;font-family:{EMAIL_FONT};font-size:17px;line-height:1.6;'
             f'color:#bdb4a8;{style}">{text_html}</p>')
 
 
@@ -513,15 +514,15 @@ def link(url, label):
 
 
 def button(url, label):
-    return ('<table role="presentation" class="cs-btn" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr>'
+    return ('<table role="presentation" class="cs-btn" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 26px"><tr>'
             '<td bgcolor="#ff4a1c" style="background:#ff4a1c;border-radius:2px">'
-            f'<a href="{html.escape(url)}" style="display:inline-block;padding:15px 26px;font-family:{EMAIL_FONT};'
-            'font-size:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#170a05;'
+            f'<a href="{html.escape(url)}" style="display:inline-block;padding:18px 34px;font-family:{EMAIL_FONT};'
+            'font-size:15px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#170a05;'
             f'text-decoration:none">{html.escape(label)}</a></td></tr></table>')
 
 
 def small(text_html):
-    return (f'<p style="margin:0 0 16px;font-family:{EMAIL_FONT};font-size:13px;line-height:1.5;'
+    return (f'<p style="margin:0 0 18px;font-family:{EMAIL_FONT};font-size:14px;line-height:1.55;'
             f'color:#8f877c">{text_html}</p>')
 
 
@@ -536,10 +537,10 @@ def openings_html(openings, place_url):
     rows = [(o.url, o.label) for o in openings[:SITES_LISTED]]
     if len(openings) > SITES_LISTED:
         rows.append((place_url, f"{len(openings) - SITES_LISTED} more"))
-    items = "".join(f'<tr><td style="padding:11px 0;border-top:1px solid #2e2a26;font-family:{EMAIL_FONT};'
-                    f'font-size:15px;line-height:1.4">{link(url, label)}</td></tr>' for url, label in rows)
+    items = "".join(f'<tr><td style="padding:13px 0;border-top:1px solid #2e2a26;font-family:{EMAIL_FONT};'
+                    f'font-size:16px;line-height:1.4">{link(url, label)}</td></tr>' for url, label in rows)
     return ('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-            f'style="margin:0 0 18px;border-bottom:1px solid #2e2a26">{items}</table>')
+            f'style="margin:0 0 20px;border-bottom:1px solid #2e2a26">{items}</table>')
 
 
 def alert_email(name, stay, openings):
@@ -556,11 +557,11 @@ def alert_email(name, stay, openings):
         "You'll keep getting alerts for this stay until check-in.",
     ]) + "\n"
     body = html_page([
-        f'<p style="margin:0;font-family:{EMAIL_FONT};font-size:60px;line-height:1;font-weight:800;'
+        f'<p style="margin:0;font-family:{EMAIL_FONT};font-size:72px;line-height:1;font-weight:800;'
         f'color:#ff4a1c">{count}</p>',
-        f'<p style="margin:4px 0 20px;font-family:{EMAIL_FONT};font-size:17px;font-weight:800;letter-spacing:2px;'
+        f'<p style="margin:6px 0 24px;font-family:{EMAIL_FONT};font-size:20px;font-weight:800;letter-spacing:2px;'
         f'text-transform:uppercase;color:#ff6a3d">{"site open" if count == 1 else "sites open"}</p>',
-        f'<p style="margin:0 0 4px;font-family:{EMAIL_FONT};font-size:22px;line-height:1.25;font-weight:700;'
+        f'<p class="cs-big" style="margin:0 0 6px;font-family:{EMAIL_FONT};font-size:28px;line-height:1.2;font-weight:700;'
         f'color:#f4efe6">{html.escape(name)}</p>',
         para(f"{html.escape(stay.dates())}, every night free"),
         button(openings[0].url, "Book now"),
