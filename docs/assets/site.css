@@ -27,7 +27,7 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --nav-bar: 72px;
-  --strip: 32px; /* the donation line above the nav bar */
+  --strip: 44px; /* the Mutt & Mile banner above the nav bar */
   --nav-h: calc(var(--strip) + var(--nav-bar) + var(--safe-top));
   --gutter: max(clamp(16px, 4.4vw, 64px), var(--safe-left), var(--safe-right));
   /* The left edge of the 1440px content column, for full-width bands (nav, hero, specs, teaser, footer). */
@@ -126,29 +126,43 @@ button, .btn, .nav-cta, .chips label, .toggle, summary {
   padding: calc(var(--safe-top) + var(--strip)) var(--inset-x) 0;
   border-bottom: 1px solid transparent; transition: border-color 0.3s ease;
 }
-/* A one-line ask above the bar, solid so it reads the same over the hero and the map. */
-.donate-strip {
-  position: absolute; inset: var(--safe-top) 0 auto 0; height: var(--strip); margin: 0;
-  display: flex; align-items: center; justify-content: center; padding: 0 var(--inset-x);
-  background: var(--ground); border-bottom: 1px solid var(--line);
-  font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden;
+/* The banner above the bar: Mutt & Mile across the middle, the support button at the right. Cream, the
+   palette's light, so it is the brightest thing on the page without adding a colour. */
+.topbar {
+  position: absolute; inset: var(--safe-top) 0 auto 0; height: var(--strip);
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
+  padding: 0 var(--inset-x); background: var(--ink); color: var(--ground);
 }
-.donate-strip::before { content: ""; position: absolute; inset: calc(-1 * var(--safe-top)) 0 100% 0; background: var(--ground); }
-.donate-strip a {
-  margin-left: 0.45em; display: inline-flex; align-items: center; min-height: 32px;
-  color: var(--ember); font-weight: 600; text-decoration: underline; text-decoration-color: rgba(255, 74, 28, 0.4);
-  text-underline-offset: 4px; transition: color 0.2s, text-decoration-color 0.2s;
+.topbar::before { content: ""; position: absolute; inset: calc(-1 * var(--safe-top)) 0 100% 0; background: var(--ink); }
+.topbar-gear {
+  grid-column: 2; display: inline-flex; align-items: center; gap: 0.4em; min-height: 44px; white-space: nowrap;
+  font-size: 14px; color: var(--ground); text-decoration: none;
 }
-.donate-strip a:active { color: var(--ember-hi); }
-@media (hover: hover) and (pointer: fine) { .donate-strip a:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); } }
-.donate-via, .strip-gear { margin-left: 0.6em; }
-/* The header shows "Need gear?" only from 1200px; below that it moves up here in place of the payments note. */
-.strip-gear { display: none; }
-.donate-strip .strip-gear a { color: var(--ink); font-weight: 500; text-decoration-color: var(--line-strong); }
-@media (hover: hover) and (pointer: fine) { .donate-strip .strip-gear a:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); } }
-@media (max-width: 1199px) { .donate-via { display: none; } .strip-gear { display: inline-flex; align-items: center; } }
-/* Phones: the two links alone. */
-@media (max-width: 520px) { .strip-lead { display: none; } .donate-strip > a { margin-left: 0; } }
+.topbar-gear b { font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.topbar-gear .tb-arrow { display: inline-block; transition: transform 0.25s var(--ease-out); }
+.topbar-gear:active .tb-arrow { transform: translateX(3px); }
+.topbar-support { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 12px; margin: 0; white-space: nowrap; }
+.tb-lead { font-size: 13px; color: #5c554d; }
+.support-box {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 2px;
+  background: var(--ember); color: var(--on-ember); text-decoration: none;
+  font-size: 11px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.14em; text-transform: uppercase;
+  transition: background-color 0.2s, transform 0.15s var(--ease-out);
+}
+.support-box:active { background: var(--ember-hi); transform: scale(0.97); }
+.topbar :focus-visible { outline-color: var(--ground); }
+@media (hover: hover) and (pointer: fine) {
+  .topbar-gear:hover .tb-arrow { transform: translateX(3px); }
+  .support-box:hover { background: var(--ember-hi); }
+}
+@media (max-width: 1100px) { .tb-lead { display: none; } }
+/* Narrower: the gear link at the left, the button at the right. */
+@media (max-width: 760px) {
+  .topbar { grid-template-columns: 1fr auto; }
+  .topbar-gear { grid-column: 1; font-size: 13px; }
+  .topbar-support { grid-column: 2; }
+}
+@media (max-width: 560px) { .tb-trip, .tb-name { display: none; } }
 /* Two layers that crossfade: a gradient can't fade into a flat colour, so swapping them would blink. */
 .nav::before, .nav::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.3s ease; }
 .nav::before { background: linear-gradient(180deg, rgba(11, 10, 9, 0.7), rgba(11, 10, 9, 0)); }
