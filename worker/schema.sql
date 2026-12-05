@@ -25,6 +25,17 @@ CREATE TABLE IF NOT EXISTS sends (
   count INTEGER NOT NULL
 );
 
+-- The Your Alerts page: emailed sign-in links (one use, within an hour) and signed-in browsers (a cookie, 30 days).
+-- Only SHA-256 hashes of their secrets are kept, and the rows go with the address's last watch.
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,                    -- SHA-256 of the secret in the link or the cookie
+  kind TEXT NOT NULL,                     -- link or browser
+  email TEXT NOT NULL,
+  created TEXT NOT NULL,
+  expires TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_by_email ON sessions (email);
+
 -- Booking sites people tried that CampSwoop can't watch yet.
 CREATE TABLE IF NOT EXISTS requested_sites (
   host TEXT PRIMARY KEY,

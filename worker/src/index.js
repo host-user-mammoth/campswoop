@@ -1,7 +1,8 @@
 // CampSwoop API at api.campswoop.com (Cloudflare Workers).
 //
 // The sign-up page posts here; this Worker stores the watch in D1 (binding DB), emails a confirm link,
-// and serves the confirm, stop and manage pages. The checker (alerts.py on GitHub Actions) calls the
+// and serves the confirm, stop and manage pages, and the Your Alerts page people sign in to with an emailed
+// link (no passwords). The checker (alerts.py on GitHub Actions) calls the
 // /api/ endpoints with API_TOKEN to list active watches and to email a watcher. Only this Worker sees
 // email addresses; it sends all email through Resend (RESEND_API_KEY).
 
@@ -12,9 +13,12 @@ const MAX_DAYS_AHEAD = 400;
 const MAX_SIGNUPS_PER_IP_PER_HOUR = 10;
 const MAX_SIGNUPS_PER_EMAIL_PER_DAY = 6;
 const DAILY_EMAIL_LIMIT = 90; // Resend's free plan stops at 100 a day
-const SIGNUP_EMAIL_LIMIT = 60; // confirmation emails a day; the rest of the 90 is kept for alerts
+const SIGNUP_EMAIL_LIMIT = 60; // confirmation and sign-in emails a day; the rest of the 90 is kept for alerts
 const UNCONFIRMED_DAYS = 7; // sign-ups never confirmed are dropped after this
 const FORGET_DAYS = 30; // stopped and ended watches, email address and all, are deleted this long after they end
+const SIGNIN_LINK_MINUTES = 60; // an emailed sign-in link works once, within this long
+const SIGNED_IN_DAYS = 30; // how long a browser stays signed in to the Your Alerts page
+const SESSION_COOKIE = "__Host-campswoop"; // the __Host- prefix: only ever sent to this host, over https
 
 // Booking links CampSwoop can watch. Keep in sync with SOURCES in alerts.py and docs/index.html.
 const SOURCES = [
@@ -61,6 +65,11 @@ async function respond(request, url, env) {
     if (pathname === "/stop" && (method === "GET" || method === "POST")) return stop(request, url, env);
     if (pathname === "/unsubscribe" && method === "POST") return unsubscribe(url, env);
     if (pathname === "/manage" && method === "GET") return manage(url, env);
+    if (pathname === "/restart" && method === "POST") return restart(request, env);
+    if (pathname === "/alerts" && method === "GET") return yourAlerts(request, env);
+    if (pathname === "/alerts" && method === "POST") return requestSignIn(request, env);
+    if (pathname === "/signin" && (method === "GET" || method === "POST")) return signIn(request, url, env);
+    if (pathname === "/signout" && method === "POST") return signOut(request, env);
     if (pathname.startsWith("/api/")) {
       if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
       if (pathname === "/api/watches" && method === "GET") return activeWatches(env);
@@ -99,9 +108,7 @@ async function signup(request, env) {
   if (body.website) return json({ ok: true, message: "Check your inbox." }); // a form field only bots fill in
 
   const email = String(body.email || "").trim().toLowerCase();
-  if (email.length > 200 || !/^[^\s@<>()",;:\\[\]]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
-    return json({ error: "That email address doesn't look right." }, 400);
-  }
+  if (!validEmail(email)) return json({ error: "That email address doesn't look right." }, 400);
   const link = String(body.link || "").trim().slice(0, 600);
   const source = SOURCES.find(s => s.pattern.test(link));
   if (!source) return json({ error: "We can't watch that booking site yet." }, 400);
@@ -148,7 +155,7 @@ async function signup(request, env) {
     return json({ error: "That's a lot of sign-ups in a short time. Try again later." }, 429);
   }
   if (!same && mine.length >= MAX_WATCHES_PER_PERSON) {
-    return json({ error: `You can watch up to ${MAX_WATCHES_PER_PERSON} stays at a time. Stop one first with the link in any CampSwoop email.` }, 400);
+    return json({ error: `You can watch up to ${MAX_WATCHES_PER_PERSON} stays at a time. Stop one first under Your alerts, or with the link in any CampSwoop email.` }, 400);
   }
   if (active >= MAX_ACTIVE_WATCHES) return json({ error: "CampSwoop is full right now. Please try again in a few days." }, 503);
 
@@ -259,17 +266,16 @@ async function confirm(request, url, env) {
       ${facts(watch)}
       <div class="actions">${postForm("/confirm", watch, "Start my alerts")}</div>`, { kicker: "Confirm your alert" });
   }
+  const fromList = request.method === "POST" && params.get("back");
   if (watch.status === "pending") {
     const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE status = 'active'").first("n");
-    if (active >= MAX_ACTIVE_WATCHES) {
-      return page(env, "CampSwoop Is Full", `<p class="lead">Sorry, CampSwoop is watching as many campgrounds as it can right now. Please sign up again in a few days.</p>`,
-        { kicker: "Try again soon" });
-    }
+    if (active >= MAX_ACTIVE_WATCHES) return fullPage(env);
     await env.DB.prepare("UPDATE watches SET status = 'active', updated = ? WHERE id = ?").bind(new Date().toISOString(), watch.id).run();
-  } else if (watch.status !== "active") {
+  } else if (watch.status !== "active" && !fromList) {
     return page(env, "This Alert Has Ended", `<p class="lead">Alerts for this stay have ended.</p>${facts(watch)}
       <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Alert ended" });
   }
+  if (fromList) return goBack(params, watch);
   return page(env, "You're All Set", `
     <p class="lead">We'll email you the moment one site is free for every night of your stay.</p>
     ${facts(watch)}
@@ -283,7 +289,12 @@ async function stop(request, url, env) {
   const params = request.method === "POST" ? new URLSearchParams(await request.text()) : url.searchParams;
   const watch = await findWatch(env, params);
   if (!watch) return notFoundPage(env);
-  if (watch.status !== "active" && watch.status !== "pending") {
+  const live = watch.status === "active" || watch.status === "pending";
+  if (request.method === "POST" && params.get("back")) { // the Stop button on a list of alerts
+    if (live) await setStatus(env, watch.id, "stopped");
+    return goBack(params, watch);
+  }
+  if (!live) {
     return page(env, "Already Stopped", `<p class="lead">You're not getting alerts for this stay.</p>${facts(watch)}
       <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Nothing to stop" });
   }
@@ -304,17 +315,163 @@ async function unsubscribe(url, env) {
   return new Response("Unsubscribed", { status: 200 });
 }
 
+// --- Your alerts -------------------------------------------------------------------
+//
+// Every alert for one address, opened from a link in an alert email (/manage) or signed in (/alerts). There are no
+// passwords: the address is the account. Asking at /alerts emails a link that works once, within an hour; its
+// button signs the browser in with a random cookie for SIGNED_IN_DAYS. The sessions table keeps only SHA-256
+// hashes of the link and cookie secrets, and its rows go with the address's last watch.
+
 async function manage(url, env) {
   const watch = await findWatch(env, url.searchParams);
   if (!watch) return notFoundPage(env);
+  return alertList(env, watch.email, "manage");
+}
+
+async function yourAlerts(request, env) {
+  const email = await signedIn(request, env);
+  return email ? alertList(env, email, "alerts") : signInPage(env);
+}
+
+// The list's buttons post each watch's own link details, as the email links do, then come back to the list
+// they were pressed on ("back"): the signed-in one, or the one an alert email opened.
+async function alertList(env, email, back) {
   const { results } = await env.DB.prepare(
-    "SELECT * FROM watches WHERE email = ? AND status IN ('pending', 'active') ORDER BY check_in").bind(watch.email).all();
-  const items = results.map(w => `<li><div><strong>${esc(displayName(w.name))}</strong>
-    <span>${esc(describeStay(w))} · ${esc(rig(w))}</span>${w.status === "pending" ? "<em>Waiting for you to confirm</em>" : ""}</div>
-    ${stopForm(w, "Stop", "btn btn-ghost")}</li>`).join("");
-  return page(env, "Your Alerts", `<p class="lead">For ${esc(watch.email)}</p>
-    ${items ? `<ul class="alerts">${items}</ul>` : `<p class="note">No active alerts.</p>`}
-    <div class="actions">${pageButton(env.SITE, "Watch another campground")}</div>`, { kicker: "Manage" });
+    "SELECT * FROM watches WHERE email = ? ORDER BY status IN ('stopped', 'ended'), check_in, created").bind(email).all();
+  const today = todayEastern();
+  const items = results.map(w => {
+    const live = w.status === "active" || w.status === "pending";
+    const restartable = w.status === "stopped" && w.check_in >= today;
+    const label = w.status === "pending" ? "Waiting for you to confirm" : live ? "" : restartable ? "Stopped" : "Ended";
+    const buttons = w.status === "active" ? [postForm("/stop", w, "Stop", "btn btn-ghost", back)]
+      : w.status === "pending" ? [postForm("/confirm", w, "Confirm", "btn", back), postForm("/stop", w, "Stop", "btn btn-ghost", back)]
+      : restartable ? [postForm("/restart", w, "Restart", "btn btn-ghost", back)] : [];
+    return `<li${live ? "" : ' class="past"'}><div><strong>${esc(displayName(w.name))}</strong>
+      <span>${esc(describeStay(w))} · ${esc(rig(w))}</span>${label ? `<em>${label}</em>` : ""}</div>
+      ${buttons.length ? `<div class="row-actions">${buttons.join("")}</div>` : ""}</li>`;
+  }).join("");
+  const signOut = back === "alerts" ? `<form method="post" action="/signout"><button class="link" type="submit">Sign out</button></form>` : "";
+  return page(env, "Your Alerts", `<p class="lead">${back === "alerts" ? "Signed in as" : "For"} ${esc(email)}</p>
+    ${items ? `<ul class="alerts">${items}</ul>` : `<p class="note">No alerts right now.</p>`}
+    <div class="actions">${pageButton(env.SITE, "Watch another campground")}${signOut}</div>`, { kicker: "Your alerts" });
+}
+
+// Restart a stopped alert from the list, if its stay hasn't begun. The checker forgot it when it stopped, so it
+// starts fresh, like a new sign-up.
+async function restart(request, env) {
+  const params = new URLSearchParams(await request.text());
+  const watch = await findWatch(env, params);
+  if (!watch) return notFoundPage(env);
+  if (watch.status === "stopped" && watch.check_in >= todayEastern()) {
+    const [mine, active] = (await env.DB.batch([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND status IN ('pending', 'active')").bind(watch.email),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE status = 'active'"),
+    ])).map(result => result.results[0].n);
+    if (mine >= MAX_WATCHES_PER_PERSON) {
+      return page(env, "Stop One First", `<p class="lead">You can watch up to ${MAX_WATCHES_PER_PERSON} stays at a time. Stop one, then restart this one.</p>
+        ${facts(watch)}<div class="actions">${pageButton(backTo(params, watch), "Back to your alerts")}</div>`, { kicker: "Too many alerts", status: 409 });
+    }
+    if (active >= MAX_ACTIVE_WATCHES) return fullPage(env);
+    await setStatus(env, watch.id, "active");
+  }
+  return goBack(params, watch);
+}
+
+// Asking for a sign-in link. The page says the same whether or not the address has alerts, so it can't be used to
+// find out who uses CampSwoop; the email goes only to addresses that do, at most every 10 minutes.
+async function requestSignIn(request, env) {
+  if (!fromHere(request)) return elsewherePage(env);
+  const email = String(new URLSearchParams(await request.text()).get("email") || "").trim().toLowerCase().slice(0, 300);
+  if (!validEmail(email)) return signInPage(env, { email, error: "That email address doesn't look right.", status: 400 });
+  const now = new Date(), today = todayEastern();
+  const [watches, recent, signupEmails, allEmails] = (await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ?").bind(email),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE email = ? AND kind = 'link' AND created > ?")
+      .bind(email, new Date(now - 600e3).toISOString()),
+    env.DB.prepare("SELECT COALESCE(MAX(count), 0) AS n FROM sends WHERE day = ?").bind(`${today} sign-ups`),
+    env.DB.prepare("SELECT COALESCE(MAX(count), 0) AS n FROM sends WHERE day = ?").bind(today),
+  ])).map(result => result.results[0].n);
+  // Sign-in emails share the confirmations' daily allowance, checked before anything about the address.
+  if (signupEmails >= SIGNUP_EMAIL_LIMIT || allEmails >= DAILY_EMAIL_LIMIT) {
+    return page(env, "Try Again Tomorrow", `<p class="lead">CampSwoop has sent all the sign-in emails it can today. Until then, every alert email has a link to all your alerts.</p>`,
+      { kicker: "Daily limit", status: 429 });
+  }
+  const sent = page(env, "Check Your Email", `<p class="lead">If ${esc(email)} has CampSwoop alerts, a link to sign in is on its way. It works once, within an hour.</p>
+    <p class="note">Not there in a few minutes? Look in Promotions and Spam. No alerts yet? Start one on campswoop.com.</p>
+    <div class="actions">${pageButton(env.SITE, "Watch a campground")}${pageLink("/alerts", "Use another email")}</div>`, { kicker: "Sign-in link" });
+  if (!watches || recent) return sent;
+  await env.DB.prepare("INSERT INTO sends (day, count) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET count = count + 1")
+    .bind(`${today} sign-ups`).run();
+  const secret = randomId(24), id = await sha256(secret);
+  await env.DB.prepare("INSERT INTO sessions (id, kind, email, created, expires) VALUES (?, 'link', ?, ?, ?)")
+    .bind(id, email, now.toISOString(), new Date(+now + SIGNIN_LINK_MINUTES * 60e3).toISOString()).run();
+  const result = await sendEmail(env, email, signInEmail(env, secret));
+  if (!result.ok) {
+    await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(id).run(); // so asking again works straight away
+    return page(env, "Email Didn't Send", `<p class="lead">${esc(result.error)}</p><div class="actions">${pageButton("/alerts", "Try again")}</div>`,
+      { kicker: "Sign-in link", status: 503 });
+  }
+  return sent;
+}
+
+// The emailed link opens a button rather than signing in on the visit: email scanners open links, and this one
+// works only once. Pressing it uses the link up and signs this browser in.
+async function signIn(request, url, env) {
+  const post = request.method === "POST";
+  if (post && !fromHere(request)) return elsewherePage(env);
+  const secret = (post ? new URLSearchParams(await request.text()) : url.searchParams).get("s") || "";
+  const id = /^[\w-]{20,64}$/.test(secret) ? await sha256(secret) : "";
+  const now = new Date().toISOString();
+  if (!post) {
+    const valid = id && await env.DB.prepare("SELECT 1 AS ok FROM sessions WHERE id = ? AND kind = 'link' AND expires > ?").bind(id, now).first("ok");
+    if (!valid) return expiredLinkPage(env);
+    return page(env, "Sign In", `<p class="lead">Tap to see and manage all your alerts. You'll stay signed in on this device for ${SIGNED_IN_DAYS} days.</p>
+      <div class="actions"><form method="post" action="/signin"><input type="hidden" name="s" value="${esc(secret)}"><button class="btn" type="submit">Sign in</button></form></div>`,
+      { kicker: "Your alerts" });
+  }
+  // Deleted as it's read, so two presses can't make two sign-ins.
+  const email = id && await env.DB.prepare("DELETE FROM sessions WHERE id = ? AND kind = 'link' AND expires > ? RETURNING email").bind(id, now).first("email");
+  if (!email) return expiredLinkPage(env);
+  const cookie = randomId(32);
+  await env.DB.prepare("INSERT INTO sessions (id, kind, email, created, expires) VALUES (?, 'browser', ?, ?, ?)")
+    .bind(await sha256(cookie), email, now, new Date(Date.now() + SIGNED_IN_DAYS * 86400e3).toISOString()).run();
+  return seeOther("/alerts", sessionCookie(cookie, SIGNED_IN_DAYS * 86400));
+}
+
+async function signOut(request, env) {
+  if (!fromHere(request)) return elsewherePage(env);
+  const secret = cookieValue(request, SESSION_COOKIE);
+  if (/^[\w-]{20,64}$/.test(secret)) await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(await sha256(secret)).run();
+  const response = page(env, "Signed Out", `<p class="lead">You're signed out on this device. Every CampSwoop email still has a link to all your alerts.</p>
+    <div class="actions">${pageButton(env.SITE, "Back to CampSwoop")}${pageLink("/alerts", "Sign in again")}</div>`, { kicker: "Your alerts" });
+  response.headers.set("Set-Cookie", sessionCookie("", 0));
+  return response;
+}
+
+// The signed-in address, from a cookie that matches an unexpired session.
+async function signedIn(request, env) {
+  const secret = cookieValue(request, SESSION_COOKIE);
+  if (!/^[\w-]{20,64}$/.test(secret)) return null;
+  return env.DB.prepare("SELECT email FROM sessions WHERE id = ? AND kind = 'browser' AND expires > ?")
+    .bind(await sha256(secret), new Date().toISOString()).first("email");
+}
+
+// Browsers say where a request came from (Sec-Fetch-Site). Signing in and out, and asking for a sign-in email,
+// must come from these pages, so another website can't do them in someone's browser. Browsers too old to say
+// are let through. (Checking Origin wouldn't work: with these pages' no-referrer policy, browsers send "null".)
+function fromHere(request) {
+  const site = request.headers.get("Sec-Fetch-Site");
+  return !site || site === "same-origin" || site === "none";
+}
+
+const sessionCookie = (value, maxAge) => `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`;
+
+function cookieValue(request, name) {
+  for (const part of (request.headers.get("Cookie") || "").split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return "";
 }
 
 // --- API for the checker -------------------------------------------------------
@@ -329,6 +486,8 @@ async function activeWatches(env) {
     env.DB.prepare("UPDATE watches SET status = 'ended', updated = ? WHERE status = 'pending' AND created < ?").bind(now, cutoff),
     // Nobody needs a finished watch's address: delete the whole row FORGET_DAYS after it stopped or ended.
     env.DB.prepare("DELETE FROM watches WHERE status IN ('stopped', 'ended') AND updated < ?").bind(forget),
+    // Sign-in links and signed-in browsers end when they expire, or with the address's last watch.
+    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR email NOT IN (SELECT email FROM watches)").bind(now),
   ]);
   const { results } = await env.DB.prepare(
     "SELECT id, link, name, check_in, check_out, camping, length FROM watches WHERE status = 'active' ORDER BY created").all();
@@ -417,6 +576,23 @@ function confirmationEmail(env, watch) {
   return { subject, text, html };
 }
 
+// Sent only when someone asks at /alerts for an address that has alerts. Nothing from the request goes in it.
+function signInEmail(env, secret) {
+  const url = `${env.API_URL}/signin?s=${secret}`;
+  const text = [
+    "Tap this link to sign in and see all your CampSwoop alerts:", url, "",
+    `It works once, within an hour, and keeps you signed in on that device for ${SIGNED_IN_DAYS} days.`, "",
+    "Didn't ask to sign in? Ignore this email. Nobody can sign in without this link.", "", "CampSwoop · campswoop.com",
+  ].join("\n");
+  const html = emailHtml([
+    `<p class="cs-big" style="margin:0 0 8px;font-family:${EMAIL_FONT};font-size:32px;line-height:1.15;font-weight:700;color:#f4efe6">See All Your Alerts</p>`,
+    para(`Tap the button to sign in. It works once, within an hour, and keeps you signed in on that device for ${SIGNED_IN_DAYS} days.`),
+    button(url, "Sign in"),
+  ], { kicker: "Sign in", preheader: "Your link to see and manage your CampSwoop alerts." }) +
+    emailFooter(`Didn't ask to sign in? Ignore this email. Nobody can sign in without this link.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
+  return { subject: "Your CampSwoop sign-in link", text, html };
+}
+
 function withFooter(env, watch, { subject, text, html }) {
   const stopUrl = `${env.API_URL}/stop?w=${watch.id}&t=${watch.token}`;
   const manageUrl = `${env.API_URL}/manage?w=${watch.id}&t=${watch.token}`;
@@ -500,7 +676,7 @@ function rule() {
 
 // --- Pages -----------------------------------------------------------------------
 
-// The confirm, stop and manage pages wear the site's look: warm black, one ember accent, the serif for the
+// The confirm, stop, alerts and sign-in pages wear the site's look: warm black, one ember accent, the serif for the
 // headline (title case), Archivo for text and buttons, Chivo Mono for labels. Phones first, since most people
 // arrive from an email: one column, a full-width button; wider screens centre the column in the window.
 function page(env, title, body, { kicker = "", status = 200 } = {}) {
@@ -560,11 +736,25 @@ function page(env, title, body, { kicker = "", status = 200 } = {}) {
   .alerts em { display: block; margin-top: 6px; font: 400 11px/1.5 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ember-hi); font-style: normal; }
   .alerts form { display: flex; flex-direction: column; }
   .alerts .btn { min-height: 44px; padding: 0 18px; }
+  .alerts .row-actions { display: flex; gap: 8px; }
+  .alerts .row-actions form { flex: 1; }
+  .alerts .past strong { color: var(--ink-2); }
+  .alerts .past em { color: var(--ink-3); }
+  .signin { display: flex; flex-direction: column; margin: 0 0 26px; }
+  .label { display: block; margin: 0 0 2px; font: 400 11px/1.5 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
+  .field { display: block; width: 100%; margin: 0 0 24px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0;
+    background: transparent; color: var(--ink); font: inherit; font-size: 20px; transition: border-color 0.2s, box-shadow 0.2s; }
+  .field::placeholder { color: var(--ink-3); }
+  .field:focus { outline: none; border-bottom-color: var(--ember); box-shadow: 0 1px 0 0 var(--ember); }
+  .error { margin: -14px 0 22px; font-size: 15px; color: var(--ember-hi); }
+  button.link { padding: 0; border: 0; background: none; font: inherit; font-size: 15px; cursor: pointer; }
   @media (min-width: 560px) {
     .facts div { grid-template-columns: 132px 1fr; gap: 16px; }
     .facts dt { padding-top: 4px; }
     .actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
     .alerts li { grid-template-columns: 1fr auto; align-items: center; gap: 20px; }
+    .alerts .row-actions form { flex: none; }
+    .signin .btn { align-self: flex-start; }
   }
   @media (min-width: 760px) {
     header { padding-top: calc(14px + env(safe-area-inset-top, 0px)); padding-bottom: 14px; }
@@ -594,12 +784,48 @@ function facts(watch) {
 }
 
 // A one-button form that posts a watch's link details back here: confirming and stopping take a press, not a visit.
-function postForm(action, watch, label, className = "btn") {
+// On a list of alerts, "back" names the list to return to.
+function postForm(action, watch, label, className = "btn", back = "") {
   return `<form method="post" action="${action}"><input type="hidden" name="w" value="${esc(watch.id)}">` +
-         `<input type="hidden" name="t" value="${esc(watch.token)}"><button class="${className}" type="submit">${esc(label)}</button></form>`;
+         `<input type="hidden" name="t" value="${esc(watch.token)}">${back ? `<input type="hidden" name="back" value="${esc(back)}">` : ""}` +
+         `<button class="${className}" type="submit">${esc(label)}</button></form>`;
 }
 
 const stopForm = (watch, label, className) => postForm("/stop", watch, label, className);
+const backTo = (params, watch) => params.get("back") === "alerts" ? "/alerts" : manageLink(watch);
+const goBack = (params, watch) => seeOther(backTo(params, watch));
+
+function signInPage(env, { email = "", error = "", title = "See Your Alerts", status = 200,
+                           lead = "Enter the email you signed up with and we'll send you a link that signs you in. No password needed." } = {}) {
+  return page(env, title, `<p class="lead">${esc(lead)}</p>
+    <form class="signin" method="post" action="/alerts">
+      <label class="label" for="email">Email</label>
+      <input class="field" id="email" name="email" type="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email" inputmode="email"
+        autocapitalize="none" spellcheck="false" enterkeyhint="send" required maxlength="200"${error ? ' aria-invalid="true" aria-describedby="email-error"' : ""}>
+      ${error ? `<p class="error" id="email-error">${esc(error)}</p>` : ""}
+      <button class="btn" type="submit">Email me a link</button>
+    </form>
+    <p class="note">Every CampSwoop email also has a link to all your alerts.</p>`, { kicker: "Your alerts", status });
+}
+
+const expiredLinkPage = env => signInPage(env, { title: "This Link Has Expired", status: 404,
+  lead: "Sign-in links work once, within an hour. Enter your email and we'll send a new one." });
+
+function elsewherePage(env) {
+  return page(env, "Try That Here", `<p class="lead">That came from another website, so CampSwoop ignored it.</p>
+    <div class="actions">${pageButton("/alerts", "Go to your alerts")}</div>`, { kicker: "Not done", status: 403 });
+}
+
+function fullPage(env) {
+  return page(env, "CampSwoop Is Full", `<p class="lead">Sorry, CampSwoop is watching as many campgrounds as it can right now. Please try again in a few days.</p>`,
+    { kicker: "Try again soon" });
+}
+
+function seeOther(location, cookie = "") {
+  const headers = { Location: location, "cache-control": "no-store" };
+  if (cookie) headers["Set-Cookie"] = cookie;
+  return new Response(null, { status: 303, headers });
+}
 
 // Gmail often files CampSwoop's email under Promotions, where an alert can sit unseen until the site is gone.
 function inboxTip(env) {
@@ -620,6 +846,8 @@ async function findWatch(env, params) {
   const watch = await env.DB.prepare("SELECT * FROM watches WHERE id = ?").bind(id).first();
   return watch && safeEqual(watch.token, token) ? watch : null;
 }
+
+const validEmail = email => email.length <= 200 && /^[^\s@<>()",;:\\[\]]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email);
 
 function setStatus(env, id, status) {
   return env.DB.prepare("UPDATE watches SET status = ?, updated = ? WHERE id = ?").bind(status, new Date().toISOString(), id).run();
@@ -681,7 +909,7 @@ function shortDates(watch) {
 }
 
 function rig(watch) {
-  return watch.camping === "any" ? "any site" : CAMPING[watch.camping] + (watch.length ? `, ${watch.length} ft` : "");
+  return watch.camping === "any" ? "any site" : CAMPING[watch.camping] + (watch.length ? `, ${watch.length} ft` : "");
 }
 
 const capitalize = text => text.charAt(0).toUpperCase() + text.slice(1);

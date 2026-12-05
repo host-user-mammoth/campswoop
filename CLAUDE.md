@@ -24,10 +24,13 @@ email, and Google won't verify another account with the owner's phone, so the de
   overridden under `.mapview` only.
 - `worker/` is a Cloudflare Worker at api.campswoop.com with a D1 database. It holds every email
   address, sends all email through Resend (free plan: 100 a day, so it caps itself at 90, at most 60 of
-  them confirmations), and serves the confirm, stop and manage pages. Deploy with `npx wrangler deploy`
+  them confirmations and sign-in links), and serves the confirm, stop and manage pages and Your alerts
+  (`/alerts`), which people sign in to with an emailed link: no passwords. Deploy with `npx wrangler deploy`
   from `worker/`. Security rules to keep: text from a sign-up request never goes into an email (names
-  come from the booking site), confirming and stopping take a button press (POST), the pages run no
-  scripts (the CSP in `secured()` forbids them), and stopped or ended watches are deleted after 30 days.
+  come from the booking site), confirming, stopping and signing in take a button press (POST), the pages
+  run no scripts (the CSP in `secured()` forbids them), stopped or ended watches are deleted after 30 days,
+  sign-in links and cookies are stored only as hashes, the sign-in forms check `Sec-Fetch-Site`, and
+  asking for a link answers the same whether or not the address has alerts.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.
