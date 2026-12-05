@@ -141,8 +141,14 @@ button, .btn, .nav-cta, .chips label, .toggle, summary {
 }
 .donate-strip a:active { color: var(--ember-hi); }
 @media (hover: hover) and (pointer: fine) { .donate-strip a:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); } }
-.donate-via { margin-left: 0.6em; }
-@media (max-width: 760px) { .donate-via { display: none; } }
+.donate-via, .strip-gear { margin-left: 0.6em; }
+/* The header shows "Need gear?" only from 1200px; below that it moves up here in place of the payments note. */
+.strip-gear { display: none; }
+.donate-strip .strip-gear a { color: var(--ink); font-weight: 500; text-decoration-color: var(--line-strong); }
+@media (hover: hover) and (pointer: fine) { .donate-strip .strip-gear a:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); } }
+@media (max-width: 1199px) { .donate-via { display: none; } .strip-gear { display: inline-flex; align-items: center; } }
+/* Phones: the two links alone. */
+@media (max-width: 520px) { .strip-lead { display: none; } .donate-strip > a { margin-left: 0; } }
 /* Two layers that crossfade: a gradient can't fade into a flat colour, so swapping them would blink. */
 .nav::before, .nav::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.3s ease; }
 .nav::before { background: linear-gradient(180deg, rgba(11, 10, 9, 0.7), rgba(11, 10, 9, 0)); }
