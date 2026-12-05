@@ -200,32 +200,39 @@ async function confirm(url, env) {
   if (!watch) return notFoundPage(env);
   if (watch.status === "pending") {
     const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE status = 'active'").first("n");
-    if (active >= MAX_ACTIVE_WATCHES) return page(env, "CampSwoop is full", "<p>Sorry, CampSwoop is watching as many campgrounds as it can right now. Please sign up again in a few days.</p>");
+    if (active >= MAX_ACTIVE_WATCHES) {
+      return page(env, "CampSwoop Is Full", `<p class="lead">Sorry, CampSwoop is watching as many campgrounds as it can right now. Please sign up again in a few days.</p>`,
+        { kicker: "Try again soon" });
+    }
     await env.DB.prepare("UPDATE watches SET status = 'active', updated = ? WHERE id = ?").bind(new Date().toISOString(), watch.id).run();
   } else if (watch.status !== "active") {
-    return page(env, "This alert has ended", `<p>Alerts for ${esc(watch.name)}, ${esc(describeStay(watch))} have ended.</p>${againLink(env)}`);
+    return page(env, "This Alert Has Ended", `<p class="lead">Alerts for this stay have ended.</p>${facts(watch)}
+      <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Alert ended" });
   }
-  return page(env, "You're all set", `
-    <p>We'll email you the moment a site opens at <b>${esc(watch.name)}</b> for every night of your stay:
-    ${esc(describeStay(watch))}.</p>
-    <p>If a site is open right now, you'll hear from us within about 5 minutes. Sites go fast, so keep an eye on your email.</p>
-    ${againLink(env, "Watch another campground")}`);
+  return page(env, "You're All Set", `
+    <p class="lead">We'll email you the moment one site is free for every night of your stay.</p>
+    ${facts(watch)}
+    <p class="note">If a site is open right now, you'll hear from us within about 5 minutes. Sites go fast, so keep an eye on your email.</p>
+    <div class="actions">${pageButton(env.SITE, "Watch another campground")}${pageLink(manageLink(watch), "Manage your alerts")}</div>`,
+    { kicker: "Alert confirmed" });
 }
 
 async function stop(request, url, env) {
   const params = request.method === "POST" ? new URLSearchParams(await request.text()) : url.searchParams;
   const watch = await findWatch(env, params);
   if (!watch) return notFoundPage(env);
-  const what = `${esc(watch.name)}, ${esc(describeStay(watch))}`;
   if (watch.status !== "active" && watch.status !== "pending") {
-    return page(env, "Already stopped", `<p>You're not getting alerts for ${what}.</p>${againLink(env)}`);
+    return page(env, "Already Stopped", `<p class="lead">You're not getting alerts for this stay.</p>${facts(watch)}
+      <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Nothing to stop" });
   }
   if (request.method === "GET") {
     // A button rather than stopping on the visit itself, so email link scanners can't stop alerts.
-    return page(env, "Stop this alert?", `<p>${what}</p>${stopForm(watch, "Stop these alerts")}`);
+    return page(env, "Stop This Alert?", `<p class="lead">You won't get any more emails for this stay.</p>${facts(watch)}
+      <div class="actions">${stopForm(watch, "Stop these alerts")}</div>`, { kicker: "Stop alerts" });
   }
   await setStatus(env, watch.id, "stopped");
-  return page(env, "Stopped", `<p>You won't get more alerts for ${what}.</p>${againLink(env, "Watch another campground")}`);
+  return page(env, "Alert Stopped", `<p class="lead">You won't get more alerts for this stay.</p>${facts(watch)}
+    <div class="actions">${pageButton(env.SITE, "Watch another campground")}</div>`, { kicker: "Stopped" });
 }
 
 // One-click unsubscribe from the email app's own button (RFC 8058).
@@ -240,10 +247,12 @@ async function manage(url, env) {
   if (!watch) return notFoundPage(env);
   const { results } = await env.DB.prepare(
     "SELECT * FROM watches WHERE email = ? AND status IN ('pending', 'active') ORDER BY check_in").bind(watch.email).all();
-  const items = results.map(w => `<li><b>${esc(w.name)}</b><br>${esc(describeStay(w))} · ${esc(rig(w))}
-    ${w.status === "pending" ? "<br><i>Waiting for you to confirm</i>" : ""}${stopForm(w, "Stop")}</li>`).join("");
-  return page(env, "Your alerts", `<p>${esc(watch.email)}</p>${items ? `<ul class="list">${items}</ul>` : "<p>No active alerts.</p>"}
-    ${againLink(env, "Watch another campground")}`);
+  const items = results.map(w => `<li><div><strong>${esc(displayName(w.name))}</strong>
+    <span>${esc(describeStay(w))} · ${esc(rig(w))}</span>${w.status === "pending" ? "<em>Waiting for you to confirm</em>" : ""}</div>
+    ${stopForm(w, "Stop", "btn btn-ghost")}</li>`).join("");
+  return page(env, "Your Alerts", `<p class="lead">For ${esc(watch.email)}</p>
+    ${items ? `<ul class="alerts">${items}</ul>` : `<p class="note">No active alerts.</p>`}
+    <div class="actions">${pageButton(env.SITE, "Watch another campground")}</div>`, { kicker: "Manage" });
 }
 
 // --- API for the checker -------------------------------------------------------
@@ -311,7 +320,7 @@ async function sendEmail(env, to, { subject, text, html }, headers = {}) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "User-Agent": "CampSwoop/1.0" },
-    body: JSON.stringify({ from: env.FROM, to: [to], reply_to: env.REPLY_TO, subject, text, html, headers }),
+    body: JSON.stringify({ from: env.FROM, to: [to], reply_to: env.REPLY_TO, subject, text, html: emailDocument(html), headers }),
   });
   if (!response.ok) {
     console.log(`Resend refused an email: ${response.status} ${await response.text()}`);
@@ -322,22 +331,22 @@ async function sendEmail(env, to, { subject, text, html }, headers = {}) {
 
 function confirmationEmail(env, watch) {
   const url = `${env.API_URL}/confirm?w=${watch.id}&t=${watch.token}`;
-  const stay = describeStay(watch);
-  const subject = `Confirm your CampSwoop alert: ${watch.name}, ${shortDates(watch)}`;
+  const name = displayName(watch.name), stay = describeStay(watch);
+  const subject = `Confirm your CampSwoop alert: ${name}, ${shortDates(watch)}`;
   const text = [
     "Tap this link to confirm and start your alerts:", url, "",
-    `Campground: ${watch.name}`, `Stay: ${stay}`, `Camping in: ${rig(watch)}`, "",
+    `Campground: ${name}`, `Stay: ${stay}`, `Camping in: ${rig(watch)}`, "",
     "Once you confirm, CampSwoop checks every 5 minutes and emails you as soon as a site is free for every night of your stay.", "",
     "Didn't sign up? Ignore this email and you won't hear from us again.", "", "CampSwoop · campswoop.com",
   ].join("\n");
   const html = emailHtml([
-    para("Tap to confirm and start your alerts for:"),
-    `<p style="margin:0 0 4px;font-family:${EMAIL_FONT};font-size:22px;line-height:1.25;font-weight:700;color:#f4efe6">${esc(watch.name)}</p>`,
+    `<p class="cs-big" style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:26px;line-height:1.2;font-weight:700;color:#f4efe6">${esc(name)}</p>`,
     para(`${esc(stay)}<br>Camping in: ${esc(rig(watch))}`),
     button(url, "Confirm my alert"),
-    para("Once you confirm, CampSwoop checks every 5 minutes and emails you as soon as a site is free for every night of your stay."),
-    small("Didn't sign up? Ignore this email and you won't hear from us again."),
-  ], `Confirm your alert for ${watch.name}, ${shortDates(watch)}.`);
+    rule(),
+    para("Once you confirm, CampSwoop checks every 5 minutes and emails you the moment one site is free for every night of your stay.", "font-size:15px"),
+  ], { kicker: "Confirm your alert", preheader: `Tap to confirm your alert for ${name}, ${shortDates(watch)}.` }) +
+    emailFooter(`Didn't sign up? Ignore this email and you won't hear from us again.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
   return { subject, text, html };
 }
 
@@ -356,26 +365,48 @@ function unsubscribeHeaders(env, watch) {
            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
 }
 
-// A dark card in the site's colours, the same pieces alerts.py uses for alerts. Tables and inline styles only,
-// because email apps drop most CSS.
+// The logo above a dark card in the site's colours, the same pieces alerts.py uses for alerts (keep the two in
+// step, class names included). Tables and inline styles, because email apps drop most CSS; the <style> in
+// emailDocument() only tightens things on phones, where apps that read it put the card edge to edge.
 const EMAIL_FONT = "'Helvetica Neue',Helvetica,Arial,sans-serif";
+const EMAIL_LOGO = "https://campswoop.com/assets/email-logo.png"; // 3x PNG of the site's header lockup; email apps don't show SVG
+const EMAIL_CSS = `
+  @media only screen and (max-width: 600px) {
+    .cs-outer { padding: 18px 0 24px !important; }
+    .cs-head { padding: 0 20px 16px !important; }
+    .cs-card { padding: 26px 20px 10px !important; border-left: 0 !important; border-right: 0 !important; }
+    .cs-foot-outer { padding: 0 0 28px !important; }
+    .cs-foot { padding: 0 20px !important; }
+    .cs-big { font-size: 24px !important; }
+    .cs-btn { width: 100% !important; }
+    .cs-btn a { display: block !important; text-align: center !important; }
+  }`;
 
-function emailHtml(parts, preheader = "") {
+// Every email goes out as a whole document, so phones get the viewport and the <style> above.
+function emailDocument(body) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><style>${EMAIL_CSS}</style></head>` +
+    `<body style="margin:0;padding:0;background:#0b0a09">${body}</body></html>`;
+}
+
+function emailHtml(parts, { kicker = "CampSwoop", preheader = "" } = {}) {
   const hidden = preheader ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${esc(preheader)}</div>` : "";
   return `${hidden}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b0a09" style="background:#0b0a09">` +
-    `<tr><td align="center" style="padding:24px 12px 8px">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#141210" style="max-width:560px;background:#141210;border:1px solid #2e2a26">` +
-    `<tr><td style="padding:28px 26px 12px;font-family:${EMAIL_FONT};font-size:16px;line-height:1.55;color:#f4efe6">` +
-    `<p style="margin:0 0 22px;font-family:${EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#ff6a3d">CampSwoop</p>` +
+    `<tr><td class="cs-outer" align="center" style="padding:28px 12px">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">` +
+    `<tr><td class="cs-head" style="padding:0 2px 18px"><a href="https://campswoop.com" style="text-decoration:none">` +
+    `<img src="${EMAIL_LOGO}" width="176" height="24" alt="CampSwoop" style="display:block;border:0;outline:none;color:#f4efe6;font-family:${EMAIL_FONT};font-size:14px;font-weight:700;letter-spacing:3px"></a></td></tr>` +
+    `<tr><td class="cs-card" bgcolor="#141210" style="background:#141210;border:1px solid #2e2a26;padding:30px 28px 14px;font-family:${EMAIL_FONT};font-size:16px;line-height:1.55;color:#f4efe6">` +
+    `<p style="margin:0 0 14px;font-family:${EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#ff6a3d">${esc(kicker)}</p>` +
     `${parts.join("")}</td></tr></table></td></tr></table>`;
 }
 
-// The stop and manage links under every alert, on the same dark ground as the card above them.
+// Small print under the card, lined up with the logo: the stop and manage links under alerts, or a note.
 function emailFooter(htmlText) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b0a09" style="background:#0b0a09">` +
-    `<tr><td align="center" style="padding:6px 12px 28px">` +
+    `<tr><td class="cs-foot-outer" align="center" style="padding:0 12px 28px">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">` +
-    `<tr><td style="padding:0 2px;font-family:${EMAIL_FONT};font-size:13px;line-height:1.5;color:#8f877c">${htmlText}</td></tr>` +
+    `<tr><td class="cs-foot" style="padding:0 2px;font-family:${EMAIL_FONT};font-size:13px;line-height:1.6;color:#8f877c">${htmlText}</td></tr>` +
     `</table></td></tr></table>`;
 }
 
@@ -388,76 +419,117 @@ function emailLink(url, label, color = "#f4efe6") {
 }
 
 function button(url, label) {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr>` +
+  return `<table role="presentation" class="cs-btn" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr>` +
     `<td bgcolor="#ff4a1c" style="background:#ff4a1c;border-radius:2px">` +
     `<a href="${esc(url)}" style="display:inline-block;padding:15px 26px;font-family:${EMAIL_FONT};font-size:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#170a05;text-decoration:none">${esc(label)}</a>` +
     `</td></tr></table>`;
 }
 
-function small(htmlText) {
-  return `<p style="margin:0 0 16px;font-family:${EMAIL_FONT};font-size:13px;line-height:1.5;color:#8f877c">${htmlText}</p>`;
+function rule() {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px"><tr>` +
+    `<td style="border-top:1px solid #2e2a26;font-size:0;line-height:0;height:1px">&nbsp;</td></tr></table>`;
 }
 
 // --- Pages -----------------------------------------------------------------------
 
-// The confirm, stop and manage pages wear the site's look: warm black, one ember accent, wide Archivo.
-function page(env, title, body, status = 200) {
+// The confirm, stop and manage pages wear the site's look: warm black, one ember accent, the serif for the
+// headline (title case), Archivo for text and buttons, Chivo Mono for labels. Phones first, since most people
+// arrive from an email: one column, a full-width button; wider screens centre the column in the window.
+function page(env, title, body, { kicker = "", status = 200 } = {}) {
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${esc(title)} · CampSwoop</title>
 <meta name="theme-color" content="#0b0a09"><meta name="color-scheme" content="dark"><meta name="robots" content="noindex">
 <link rel="icon" href="${env.SITE}/assets/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
 <style>
-  :root { --ground: #0b0a09; --line: rgba(244, 239, 230, 0.12); --line-strong: rgba(244, 239, 230, 0.24); --ink: #f4efe6;
-    --ink-2: #bdb4a8; --ember: #ff4a1c; --ember-hi: #ff6a3d; --on-ember: #170a05; --ease-out: cubic-bezier(0.23, 1, 0.32, 1); color-scheme: dark; }
+  :root { --ground: #0b0a09; --line: rgba(244, 239, 230, 0.1); --line-strong: rgba(244, 239, 230, 0.24); --ink: #f4efe6;
+    --ink-2: #bdb4a8; --ink-3: #8f877c; --ember: #ff4a1c; --ember-hi: #ff6a3d; --on-ember: #170a05;
+    --mono: "Chivo Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --gutter: max(20px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); color-scheme: dark; }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
-  body { margin: 0; min-height: 100svh; background: var(--ground); color: var(--ink); font: 17px/1.6 "Archivo", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
-  main { max-width: 640px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) calc(56px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px)); }
-  .brand { display: inline-flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; font-stretch: 125%; font-weight: 800; font-size: 14px; letter-spacing: 0.2em; text-transform: uppercase; }
+  body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; background: var(--ground); color: var(--ink);
+    font: 17px/1.6 "Archivo", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  header { padding: calc(10px + env(safe-area-inset-top, 0px)) var(--gutter) 10px; border-bottom: 1px solid var(--line); }
+  .brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; color: var(--ink); text-decoration: none;
+    font-stretch: 125%; font-weight: 800; font-size: 14px; letter-spacing: 0.2em; text-transform: uppercase; }
   .brand svg { width: 24px; height: 24px; fill: var(--ember); }
-  h1 { font-stretch: 125%; font-weight: 800; text-transform: uppercase; font-size: clamp(32px, 8vw, 52px); line-height: 0.95; margin: clamp(56px, 14vh, 120px) 0 24px; text-wrap: balance; }
-  p { margin: 0 0 16px; color: var(--ink-2); max-width: 56ch; text-wrap: pretty; }
-  b { color: var(--ink); font-weight: 700; }
-  a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 4px; transition: color 0.2s, text-decoration-color 0.2s; }
+  main { flex: 1; width: 100%; max-width: calc(600px + 2 * var(--gutter)); margin: 0 auto;
+    padding: 36px var(--gutter) calc(48px + env(safe-area-inset-bottom, 0px)); }
+  .kicker { margin: 0 0 12px; font: 400 12px/1.4 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ember-hi); }
+  h1 { margin: 0 0 14px; font-family: "Noto Serif Display", "Bodoni 72", Didot, Georgia, serif; font-weight: 400; font-stretch: 82%;
+    font-size: clamp(40px, 11vw, 64px); line-height: 1.02; letter-spacing: -0.01em; text-wrap: balance; }
+  p { margin: 0 0 16px; color: var(--ink-2); text-wrap: pretty; }
+  .lead { margin-bottom: 26px; font-size: 18px; line-height: 1.5; }
+  .note { margin-bottom: 26px; font-size: 15px; color: var(--ink-3); }
+  .facts { margin: 0 0 24px; border-top: 1px solid var(--line); }
+  .facts div { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+  .facts dt { font: 400 11px/1.5 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
+  .facts dd { margin: 0; color: var(--ink); font-size: 17px; line-height: 1.45; }
+  .actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
+  .actions form { display: flex; flex-direction: column; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px; border: 0; border-radius: 2px;
+    background: var(--ember); color: var(--on-ember); font: inherit; font-size: 13px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.16em;
+    text-transform: uppercase; text-decoration: none; text-align: center; cursor: pointer; -webkit-user-select: none; user-select: none;
+    transition: background-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.16s var(--ease-out); }
+  .btn:active { transform: scale(0.97); background: var(--ember-hi); }
+  .btn-ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .btn-ghost:active { background: rgba(244, 239, 230, 0.08); }
+  .link { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; color: var(--ink); font-size: 15px;
+    text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; transition: color 0.2s, text-decoration-color 0.2s; }
   a, button { touch-action: manipulation; }
   :focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; }
-  button { font: inherit; font-size: 13px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.16em; text-transform: uppercase;
-    background: var(--ember); color: var(--on-ember); border: 0; border-radius: 2px; min-height: 52px; padding: 0 26px; cursor: pointer;
-    -webkit-user-select: none; user-select: none; transition: background-color 0.2s, transform 0.16s var(--ease-out); }
-  button:active { transform: scale(0.97); background: var(--ember-hi); }
-  form { margin: 28px 0 0; }
-  .list { list-style: none; padding: 0; margin: 28px 0; border-top: 1px solid var(--line); }
-  .list li { padding: 20px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
-  .list form { margin-top: 14px; }
-  .list button { min-height: 44px; padding: 0 18px; background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
-  .list i { font-style: normal; color: var(--ember-hi); }
+  form { margin: 0; }
+  .alerts { list-style: none; padding: 0; margin: 0 0 24px; border-top: 1px solid var(--line); }
+  .alerts li { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+  .alerts strong { display: block; color: var(--ink); font-size: 17px; font-weight: 700; line-height: 1.35; }
+  .alerts span { display: block; margin-top: 2px; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+  .alerts em { display: block; margin-top: 6px; font: 400 11px/1.5 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ember-hi); font-style: normal; }
+  .alerts form { display: flex; flex-direction: column; }
+  .alerts .btn { min-height: 44px; padding: 0 18px; }
+  @media (min-width: 560px) {
+    .facts div { grid-template-columns: 132px 1fr; gap: 16px; }
+    .facts dt { padding-top: 4px; }
+    .actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+    .alerts li { grid-template-columns: 1fr auto; align-items: center; gap: 20px; }
+  }
+  @media (min-width: 760px) {
+    header { padding-top: calc(14px + env(safe-area-inset-top, 0px)); padding-bottom: 14px; }
+    main { display: flex; flex-direction: column; justify-content: center; padding-top: 56px; padding-bottom: 88px; }
+  }
   @media (hover: hover) and (pointer: fine) {
-    a:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); }
-    button:hover { background: var(--ember-hi); }
-    .list button:hover { background: transparent; border-color: var(--ember); color: var(--ember-hi); }
+    .btn:hover { background: var(--ember-hi); }
+    .btn-ghost:hover { background: transparent; color: var(--ember-hi); box-shadow: inset 0 0 0 1px var(--ember); }
+    .link:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style></head>
-<body><main><a class="brand" href="${env.SITE}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 21.5c6.5-.6 11-3.8 14-9.5 2.4 4.6 6.6 8.4 14 9.5-7.6 2.3-11.8 1.3-14-1.8-3 3.2-7.4 4-14 1.8z"/></svg>CampSwoop</a>
-<h1>${esc(title)}</h1>${body}</main></body></html>`,
+<body><header><a class="brand" href="${env.SITE}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 21.5c6.5-.6 11-3.8 14-9.5 2.4 4.6 6.6 8.4 14 9.5-7.6 2.3-11.8 1.3-14-1.8-3 3.2-7.4 4-14 1.8z"/></svg>CampSwoop</a></header>
+<main>${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ""}<h1>${esc(title)}</h1>${body}</main></body></html>`,
     { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
 
 function notFoundPage(env) {
-  return page(env, "Link not found", `<p>This link doesn't work. It may be mistyped or from an alert that has ended.</p>${againLink(env)}`, 404);
+  return page(env, "Link Not Found", `<p class="lead">This link doesn't work. It may be mistyped or from an alert that has ended.</p>
+    <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Nothing here", status: 404 });
 }
 
-function stopForm(watch, label) {
+// What a watch is for, in labelled rows: the same three facts on every page about it.
+function facts(watch) {
+  const rows = [["Campground", displayName(watch.name)], ["Dates", describeStay(watch)], ["Camping in", capitalize(rig(watch))]];
+  return `<dl class="facts">${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
+}
+
+function stopForm(watch, label, className = "btn") {
   return `<form method="post" action="/stop"><input type="hidden" name="w" value="${esc(watch.id)}">` +
-         `<input type="hidden" name="t" value="${esc(watch.token)}"><button type="submit">${esc(label)}</button></form>`;
+         `<input type="hidden" name="t" value="${esc(watch.token)}"><button class="${className}" type="submit">${esc(label)}</button></form>`;
 }
 
-function againLink(env, label = "Sign up again") {
-  return `<p><a href="${env.SITE}">${esc(label)}</a></p>`;
-}
+const pageButton = (href, label) => `<a class="btn" href="${esc(href)}">${esc(label)}</a>`;
+const pageLink = (href, label) => `<a class="link" href="${esc(href)}">${esc(label)}</a>`;
+const manageLink = watch => `/manage?w=${encodeURIComponent(watch.id)}&t=${encodeURIComponent(watch.token)}`;
 
 // --- Helpers ---------------------------------------------------------------------
 
@@ -529,6 +601,30 @@ function shortDates(watch) {
 
 function rig(watch) {
   return watch.camping === "any" ? "any site" : CAMPING[watch.camping] + (watch.length ? `, ${watch.length} ft` : "");
+}
+
+const capitalize = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+// Booking sites often store names in capitals ("LONE PINE, CA"); show those in title case ("Lone Pine, CA"),
+// keeping a closing state code and abbreviations like RV and OHV. Names with any lower case are left alone.
+// alerts.py has the same rules in display_name(); keep the two in step.
+const KEEP_CAPS = new Set(["RV", "RVS", "OHV", "ATV", "NF", "NRA", "NWR", "BLM", "USFS", "COE", "KOA", "SP", "SRA", "US", "USA", "II", "III", "IV"]);
+const SMALL_WORDS = new Set(["an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to"]); // not "a": "Loop A"
+
+function displayName(name) {
+  const text = String(name || "").trim();
+  const [, base, state] = text.match(/^(.*?)((?:,\s*[A-Z]{2})?)$/s);
+  if (/[a-z]/.test(base) || !/[A-Z]/.test(base)) return text;
+  const end = base.replace(/[\s)]+$/, "").length;
+  let first = true;
+  return base.replace(/[^\s\-\/()]+/g, (word, offset) => {
+    const core = word.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ""), isFirst = first, isLast = offset + word.length >= end;
+    first = false;
+    if (KEEP_CAPS.has(core) || /\d/.test(core)) return word;
+    const lower = word.toLowerCase();
+    if (!isFirst && !isLast && SMALL_WORDS.has(core.toLowerCase()) && base[offset - 1] !== "(") return lower;
+    return lower.replace(/[a-z]/, c => c.toUpperCase()).replace(/^([^a-z]*[A-Z])'([a-z])/, (_, head, c) => `${head}'${c.toUpperCase()}`);
+  }) + state;
 }
 
 function randomId(bytes) {

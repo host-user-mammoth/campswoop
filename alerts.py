@@ -444,9 +444,11 @@ SOURCES = {"recgov": RecreationGov(), "firefly": Firefly(), "camis": Camis()}
 # --- Emails -------------------------------------------------------------------
 # The API adds the stop and manage links to the end of every email it sends for us.
 
-# A dark card in the site's colours (warm black, one ember accent), like the alert preview on campswoop.com.
-# Tables and inline styles only, because email apps drop most CSS; the Worker's emails use the same pieces.
+# The logo above a dark card in the site's colours (warm black, one ember accent), like the alert preview on
+# campswoop.com. Tables and inline styles, because email apps drop most CSS; the Worker's emails use the same
+# pieces and class names, and the Worker sends every email as a document whose <style> tightens it on phones.
 EMAIL_FONT = "'Helvetica Neue',Helvetica,Arial,sans-serif"
+EMAIL_LOGO = "https://campswoop.com/assets/email-logo.png"
 
 
 def html_page(parts, kicker="CampSwoop", preheader=""):
@@ -454,13 +456,51 @@ def html_page(parts, kicker="CampSwoop", preheader=""):
     hidden = (f'<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">{html.escape(preheader)}</div>'
               if preheader else "")
     return (f'{hidden}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-            'bgcolor="#0b0a09" style="background:#0b0a09"><tr><td align="center" style="padding:24px 12px 8px">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#141210" '
-            'style="max-width:560px;background:#141210;border:1px solid #2e2a26">'
-            f'<tr><td style="padding:28px 26px 12px;font-family:{EMAIL_FONT};font-size:16px;line-height:1.55;color:#f4efe6">'
-            f'<p style="margin:0 0 22px;font-family:{EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:3px;'
+            'bgcolor="#0b0a09" style="background:#0b0a09"><tr><td class="cs-outer" align="center" style="padding:28px 12px">'
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">'
+            '<tr><td class="cs-head" style="padding:0 2px 18px"><a href="https://campswoop.com" style="text-decoration:none">'
+            f'<img src="{EMAIL_LOGO}" width="176" height="24" alt="CampSwoop" style="display:block;border:0;outline:none;'
+            f'color:#f4efe6;font-family:{EMAIL_FONT};font-size:14px;font-weight:700;letter-spacing:3px"></a></td></tr>'
+            '<tr><td class="cs-card" bgcolor="#141210" style="background:#141210;border:1px solid #2e2a26;padding:30px 28px 14px;'
+            f'font-family:{EMAIL_FONT};font-size:16px;line-height:1.55;color:#f4efe6">'
+            f'<p style="margin:0 0 14px;font-family:{EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:3px;'
             f'text-transform:uppercase;color:#ff6a3d">{html.escape(kicker)}</p>'
             f'{"".join(parts)}</td></tr></table></td></tr></table>')
+
+
+# Booking sites often store names in capitals ("LONE PINE, CA"); show those in title case ("Lone Pine, CA"),
+# keeping a closing state code and abbreviations like RV and OHV. Names with any lower case are left alone.
+# The Worker has the same rules in displayName(); keep the two in step.
+KEEP_CAPS = {"RV", "RVS", "OHV", "ATV", "NF", "NRA", "NWR", "BLM", "USFS", "COE", "KOA", "SP", "SRA", "US", "USA",
+             "II", "III", "IV"}
+SMALL_WORDS = {"an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to"}  # not "a": "Loop A"
+
+
+def display_name(name):
+    text = str(name or "").strip()
+    base, state = re.fullmatch(r"(.*?)((?:,\s*[A-Z]{2})?)", text, re.S).groups()
+    if re.search(r"[a-z]", base) or not re.search(r"[A-Z]", base):
+        return text
+    end = len(re.sub(r"[\s)]+$", "", base))
+    words = list(re.finditer(r"[^\s\-/()]+", base))
+
+    def fix(index, match):
+        word, offset = match.group(), match.start()
+        core = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", word)
+        if core in KEEP_CAPS or re.search(r"\d", core):
+            return word
+        lower = word.lower()
+        first, last = index == 0, offset + len(word) >= end
+        if not first and not last and core.lower() in SMALL_WORDS and base[offset - 1:offset] != "(":
+            return lower
+        titled = re.sub(r"[a-z]", lambda m: m.group().upper(), lower, count=1)
+        return re.sub(r"^([^a-z]*[A-Z])'([a-z])", lambda m: f"{m.group(1)}'{m.group(2).upper()}", titled)
+
+    out, at = [], 0
+    for index, match in enumerate(words):
+        out += [base[at:match.start()], fix(index, match)]
+        at = match.end()
+    return "".join(out) + base[at:] + state
 
 
 def para(text_html, style=""):
@@ -473,7 +513,7 @@ def link(url, label):
 
 
 def button(url, label):
-    return ('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr>'
+    return ('<table role="presentation" class="cs-btn" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr>'
             '<td bgcolor="#ff4a1c" style="background:#ff4a1c;border-radius:2px">'
             f'<a href="{html.escape(url)}" style="display:inline-block;padding:15px 26px;font-family:{EMAIL_FONT};'
             'font-size:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#170a05;'
@@ -504,6 +544,7 @@ def openings_html(openings, place_url):
 
 def alert_email(name, stay, openings):
     """(subject, text, html) saying sites are open for a watcher's whole stay."""
+    name = display_name(name)
     place_url = SOURCES[stay.source].booking_url(stay.place)
     count = len(openings)
     lead = (f"{'A site is' if count == 1 else f'{count} sites are'} open at {name} "
@@ -533,6 +574,7 @@ def alert_email(name, stay, openings):
 
 def ended_email(name, problem):
     """(subject, text, html) telling a watcher their alert couldn't start."""
+    name = display_name(name)
     text = f"{problem}\n\nYou can sign up again at {SIGNUP_PAGE} with the link from the campground's booking page.\n"
     body = html_page([para(html.escape(problem), "color:#f4efe6"),
                       para(f"{link(SIGNUP_PAGE, 'Sign up again')} with the link from the campground's booking page.")],
