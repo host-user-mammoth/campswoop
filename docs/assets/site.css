@@ -491,8 +491,17 @@ body[data-tab="map"] .footer { display: none; }
 .account-page .nav-cta { display: inline-block; }
 .account {
   flex: 1; width: 100%; max-width: calc(640px + 2 * var(--gutter)); margin: 0 auto;
-  padding: calc(var(--nav-h) + clamp(40px, 9vh, 96px)) var(--gutter) clamp(64px, 12vh, 120px);
+  padding: calc(var(--nav-h) + clamp(8px, 2vh, 24px)) var(--gutter) clamp(64px, 12vh, 120px);
 }
+/* Back to the main page, above every view: the nav's link type, its arrow nudging back on hover or press. */
+.account-back {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: clamp(16px, 4vh, 44px);
+  font-size: 12px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.18em; text-transform: uppercase;
+  color: var(--ink-2); text-decoration: none; transition: color 0.2s;
+}
+.account-back .arrow { display: inline-block; font-size: 14px; letter-spacing: 0; transition: transform 0.25s var(--ease-out); }
+.account-back:active { color: var(--ember-hi); }
+.account-back:active .arrow { transform: translateX(-3px); }
 .account > section:not([hidden]) { animation: settle 0.24s var(--ease-out) both; }
 .account-wait p { font-size: 15px; color: var(--ink-3); animation: fade 0.2s 0.5s both; }
 .account-kicker { margin-bottom: 14px; color: var(--ember-hi); }
@@ -549,7 +558,10 @@ body[data-tab="map"] .footer { display: none; }
   .account-form .btn, .account-actions .btn { align-self: stretch; width: 100%; }
   .account-actions { justify-content: center; }
 }
-@media (hover: hover) and (pointer: fine) { .show-password:hover { color: var(--ember-hi); } }
+@media (hover: hover) and (pointer: fine) {
+  .show-password:hover, .account-back:hover { color: var(--ember-hi); }
+  .account-back:hover .arrow { transform: translateX(-3px); }
+}
 
 /* ---------- Map tab ---------- */
 /* dvh: the map is an app view, so it tracks the visible height as the browser bars show and hide. */
@@ -706,6 +718,7 @@ body[data-tab="map"] .footer { display: none; }
   .reveal-on .reveal { opacity: 1; transform: none; transition: none; }
   .btn, .chips label, .nav-cta, .locate, .replay, .tab-ink, .map-side, .map-detail, .globe-link img { transition-property: opacity, color, background-color, border-color; }
   .btn:active, .chips label:active, .nav-cta:active, .locate:active, .replay:active { transform: none; }
+  .account-back:hover .arrow, .account-back:active .arrow { transform: none; }
 }
 
 /* ---------- Responsive ---------- */
