@@ -3,7 +3,8 @@
 Booked-up campground? CampSwoop emails you the moment a site opens for every night of your stay.
 
 Sign up at **[campswoop.com](https://campswoop.com)**: pick a campground and your dates, enter your email,
-and tap the confirm link we send. That's the whole sign-up; there are no accounts or passwords. From then
+then open the confirm link we send and tap Start my alerts. That's the whole sign-up; there are no accounts
+or passwords. From then
 on CampSwoop checks every 5 minutes and emails you a link to each open site whenever one frees up for
 your whole stay. Every email has a link to stop that alert.
 
@@ -43,9 +44,15 @@ and manage pages use the same look. Everything respects `prefers-reduced-motion`
 draggable map sheet, safe-area padding for the installed app, and no sticky hover.
 
 Limits: 3 watches per person, 50 active in total, stays up to 14 nights up to about a year ahead,
-10 sign-ups per hour from one internet address, 6 alerts per watch per day, and 90 emails a day overall
-(Resend's free plan allows 100). Sign-ups that aren't confirmed within 7 days are dropped, and watches end
-on their check-in date.
+10 sign-ups per hour and 30 requests a minute from one internet address, 6 alerts per watch per day, and
+90 emails a day overall (Resend's free plan allows 100), of which at most 60 are confirmation emails, so a
+flood of sign-ups can't stop alerts. Sign-ups that aren't confirmed within 7 days are dropped, watches end
+on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later.
+
+Security: the confirm and stop links open a page with a button, so email scanners that open links can't
+confirm or stop anything. The campground name in an email always comes from the booking site, never from
+the sign-up request. The API redirects http to https, and its pages run no scripts (a content security
+policy says so). The map's library loads from a CDN with integrity hashes.
 
 ## Running it
 

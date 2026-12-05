@@ -5,7 +5,8 @@ parent folder (its own git repo: host-user-mammoth/campswoop). Nothing may use t
 email, and Google won't verify another account with the owner's phone, so the design needs no mailbox.
 
 - `docs/` (GitHub Pages) is the site. `index.html` + `assets/site.css`, `app.js` (tabs, hero, sign-up)
-  and `map.js` (MapLibre 5.24 globe, loaded on the Map tab). The sign-up posts to the Worker.
+  and `map.js` (MapLibre 5.24 globe, loaded on the Map tab from jsDelivr with SRI hashes: a new version
+  needs new hashes). The sign-up posts to the Worker.
   GitHub Pages lets browsers cache files for 10 minutes, so index.html loads site.css and app.js with a
   `?v=` tag (map.js takes app.js's): bump it whenever any of the three changes, or visitors get the new
   page with the old stylesheet.
@@ -22,8 +23,11 @@ email, and Google won't verify another account with the owner's phone, so the de
   in the bottom sheet, not a popup. MapLibre's stylesheet loads after ours, so its selectors are
   overridden under `.mapview` only.
 - `worker/` is a Cloudflare Worker at api.campswoop.com with a D1 database. It holds every email
-  address, sends all email through Resend (free plan: 100 a day, so it caps itself at 90), and serves
-  the confirm, stop and manage pages. Deploy with `npx wrangler deploy` from `worker/`.
+  address, sends all email through Resend (free plan: 100 a day, so it caps itself at 90, at most 60 of
+  them confirmations), and serves the confirm, stop and manage pages. Deploy with `npx wrangler deploy`
+  from `worker/`. Security rules to keep: text from a sign-up request never goes into an email (names
+  come from the booking site), confirming and stopping take a button press (POST), the pages run no
+  scripts (the CSP in `secured()` forbids them), and stopped or ended watches are deleted after 30 days.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.

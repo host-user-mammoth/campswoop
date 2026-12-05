@@ -12,7 +12,9 @@ const MAX_DAYS_AHEAD = 400;
 const MAX_SIGNUPS_PER_IP_PER_HOUR = 10;
 const MAX_SIGNUPS_PER_EMAIL_PER_DAY = 6;
 const DAILY_EMAIL_LIMIT = 90; // Resend's free plan stops at 100 a day
+const SIGNUP_EMAIL_LIMIT = 60; // confirmation emails a day; the rest of the 90 is kept for alerts
 const UNCONFIRMED_DAYS = 7; // sign-ups never confirmed are dropped after this
+const FORGET_DAYS = 30; // stopped and ended watches, email address and all, are deleted this long after they end
 
 // Booking links CampSwoop can watch. Keep in sync with SOURCES in alerts.py and docs/index.html.
 const SOURCES = [
@@ -39,13 +41,23 @@ async function respond(request, url, env) {
   const { pathname } = url;
   const method = request.method;
   try {
+    // Each internet address gets the LIMITER's requests a minute (wrangler.toml); the checker's /api/ calls are exempt.
+    if (env.LIMITER && method !== "OPTIONS" && !pathname.startsWith("/api/")) {
+      const { success } = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
+      if (!success) {
+        const message = "That's a lot of requests in a short time. Wait a minute, then try again.";
+        return pathname === "/signup" || pathname === "/requested"
+          ? withCors(json({ error: message }, 429), request, env)
+          : page(env, "Slow Down", `<p class="lead">${message}</p>`, { kicker: "Too many requests", status: 429 });
+      }
+    }
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...corsHeaders(request, env),
         "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
     }
     if (pathname === "/signup" && method === "POST") return withCors(await signup(request, env), request, env);
     if (pathname === "/requested" && method === "POST") return withCors(await requested(request, env), request, env);
-    if (pathname === "/confirm" && method === "GET") return confirm(url, env);
+    if (pathname === "/confirm" && (method === "GET" || method === "POST")) return confirm(request, url, env);
     if (pathname === "/stop" && (method === "GET" || method === "POST")) return stop(request, url, env);
     if (pathname === "/unsubscribe" && method === "POST") return unsubscribe(url, env);
     if (pathname === "/manage" && method === "GET") return manage(url, env);
@@ -142,9 +154,20 @@ async function signup(request, env) {
 
   let watch = same;
   const lastSent = same && same.updated;
+  // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes.
+  if (watch && watch.updated > ago(600e3)) {
+    return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.` });
+  }
+  // Confirmation emails stop at SIGNUP_EMAIL_LIMIT a day, so a flood of sign-ups can't use up the alerts' share.
+  // Counted in sends under its own key beside the day's total.
+  const signupEmails = await env.DB.prepare(
+    "INSERT INTO sends (day, count) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET count = count + 1 RETURNING count")
+    .bind(`${todayEastern()} sign-ups`).first("count");
+  if (signupEmails > SIGNUP_EMAIL_LIMIT) {
+    console.log(`Daily sign-up email limit reached (${SIGNUP_EMAIL_LIMIT})`);
+    return json({ error: "CampSwoop has sent all the sign-up emails it can today. Please try again tomorrow." }, 429);
+  }
   if (watch) {
-    // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes.
-    if (watch.updated > ago(600e3)) return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.` });
     await env.DB.prepare("UPDATE watches SET updated = ? WHERE id = ?").bind(now, watch.id).run();
   } else {
     watch = { id: randomId(9), token: randomId(24), email, link, name, check_in: checkIn, check_out: checkOut,
@@ -225,9 +248,17 @@ async function lookUp(source, link, camping) {
 
 // --- Links in emails -----------------------------------------------------------
 
-async function confirm(url, env) {
-  const watch = await findWatch(env, url.searchParams);
+async function confirm(request, url, env) {
+  const params = request.method === "POST" ? new URLSearchParams(await request.text()) : url.searchParams;
+  const watch = await findWatch(env, params);
   if (!watch) return notFoundPage(env);
+  if (watch.status === "pending" && request.method === "GET") {
+    // A button rather than confirming on the visit itself, so an email scanner that opens links can't start
+    // alerts for a sign-up someone else made.
+    return page(env, "One More Tap", `<p class="lead">Start your alerts and we'll email you the moment one site is free for every night of your stay.</p>
+      ${facts(watch)}
+      <div class="actions">${postForm("/confirm", watch, "Start my alerts")}</div>`, { kicker: "Confirm your alert" });
+  }
   if (watch.status === "pending") {
     const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE status = 'active'").first("n");
     if (active >= MAX_ACTIVE_WATCHES) {
@@ -291,10 +322,13 @@ async function manage(url, env) {
 async function activeWatches(env) {
   const now = new Date().toISOString();
   const cutoff = new Date(Date.now() - UNCONFIRMED_DAYS * 86400e3).toISOString();
+  const forget = new Date(Date.now() - FORGET_DAYS * 86400e3).toISOString();
   await env.DB.batch([
     env.DB.prepare("UPDATE watches SET status = 'ended', updated = ? WHERE status IN ('pending', 'active') AND check_in < ?")
       .bind(now, todayEastern()),
     env.DB.prepare("UPDATE watches SET status = 'ended', updated = ? WHERE status = 'pending' AND created < ?").bind(now, cutoff),
+    // Nobody needs a finished watch's address: delete the whole row FORGET_DAYS after it stopped or ended.
+    env.DB.prepare("DELETE FROM watches WHERE status IN ('stopped', 'ended') AND updated < ?").bind(forget),
   ]);
   const { results } = await env.DB.prepare(
     "SELECT id, link, name, check_in, check_out, camping, length FROM watches WHERE status = 'active' ORDER BY created").all();
@@ -559,10 +593,13 @@ function facts(watch) {
   return `<dl class="facts">${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
-function stopForm(watch, label, className = "btn") {
-  return `<form method="post" action="/stop"><input type="hidden" name="w" value="${esc(watch.id)}">` +
+// A one-button form that posts a watch's link details back here: confirming and stopping take a press, not a visit.
+function postForm(action, watch, label, className = "btn") {
+  return `<form method="post" action="${action}"><input type="hidden" name="w" value="${esc(watch.id)}">` +
          `<input type="hidden" name="t" value="${esc(watch.token)}"><button class="${className}" type="submit">${esc(label)}</button></form>`;
 }
+
+const stopForm = (watch, label, className) => postForm("/stop", watch, label, className);
 
 // Gmail often files CampSwoop's email under Promotions, where an alert can sit unseen until the site is gone.
 function inboxTip(env) {

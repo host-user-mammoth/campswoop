@@ -16,6 +16,16 @@ API_URL = "https://api.campswoop.com"
 FROM = "CampSwoop <alerts@campswoop.com>"
 REPLY_TO = "alerts@campswoop.com"
 
+# Requests a minute from one internet address, per Cloudflare location (the checker's /api/ calls are exempt).
+# namespace_id is any integer not used by another Worker on the account.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "31415"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 [[d1_databases]]
 binding = "DB"
 database_name = "campswoop"
