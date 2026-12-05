@@ -3,6 +3,10 @@
 
 const MAPLIBRE_JS = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js";
 const MAPLIBRE_CSS = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css";
+// Hashes of exactly those files (the same on npm), so the browser refuses them if the CDN serves anything else.
+// A new MapLibre version needs new hashes: sha384, base64, of each file.
+const MAPLIBRE_JS_SRI = "sha384-5+cfbwT0iiub6VsQAdn6yz16nr6sDiQoHx6tm4O8OVYXHYOxcffFmCJBL0dgdvGp";
+const MAPLIBRE_CSS_SRI = "sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK";
 const STYLE = "https://tiles.openfreemap.org/styles/dark";
 const PHOTON = "https://photon.komoot.io/api/";
 const RECGOV_SEARCH = "https://www.recreation.gov/api/search";
@@ -38,8 +42,8 @@ export async function open(api) {
   started = true;
   status("Loading the map…");
   try {
-    loadCss(MAPLIBRE_CSS);
-    const [, json] = await Promise.all([loadScript(MAPLIBRE_JS), fetch("data/campgrounds.json").then(r => r.json())]);
+    loadCss(MAPLIBRE_CSS, MAPLIBRE_CSS_SRI);
+    const [, json] = await Promise.all([loadScript(MAPLIBRE_JS, MAPLIBRE_JS_SRI), fetch("data/campgrounds.json").then(r => r.json())]);
     places = json.places.map(([s, lng, lat, name, area, ref], i) => ({ i, s, lng, lat, name, area, ref }));
     $("count-watch").textContent = places.length.toLocaleString();
     build();
@@ -50,16 +54,16 @@ export async function open(api) {
   }
 }
 
-function loadCss(href) {
+function loadCss(href, integrity) {
   if (document.querySelector(`link[href="${href}"]`)) return;
-  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href, integrity, crossOrigin: "anonymous" });
   document.head.append(link);
 }
 
-function loadScript(src) {
+function loadScript(src, integrity) {
   if (window.maplibregl) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const script = Object.assign(document.createElement("script"), { src, async: true });
+    const script = Object.assign(document.createElement("script"), { src, integrity, crossOrigin: "anonymous", async: true });
     script.onload = resolve;
     script.onerror = () => reject(new Error("map library failed to load"));
     document.head.append(script);
@@ -654,7 +658,7 @@ function wireUi() {
       const p = f.properties || {};
       const where = [p.state, p.country].filter(Boolean).join(", ");
       const extent = p.extent ? `${p.extent[0]},${p.extent[3]},${p.extent[2]},${p.extent[1]}` : "";
-      return `<li><button type="button" data-center="${f.geometry.coordinates.join(",")}" data-extent="${extent}">${esc(p.name || p.street || q)}<small>${esc(where || p.osm_value || "")}</small></button></li>`;
+      return `<li><button type="button" data-center="${esc((f.geometry?.coordinates || []).join(","))}" data-extent="${esc(extent)}">${esc(p.name || p.street || q)}<small>${esc(where || p.osm_value || "")}</small></button></li>`;
     }).join(""), false);
   }
 }

@@ -29,33 +29,51 @@ class NotFound extends Error {}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const { pathname } = url;
-    const method = request.method;
-    try {
-      if (method === "OPTIONS") {
-        return new Response(null, { status: 204, headers: { ...corsHeaders(request, env),
-          "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
-      }
-      if (pathname === "/signup" && method === "POST") return withCors(await signup(request, env), request, env);
-      if (pathname === "/requested" && method === "POST") return withCors(await requested(request, env), request, env);
-      if (pathname === "/confirm" && method === "GET") return confirm(url, env);
-      if (pathname === "/stop" && (method === "GET" || method === "POST")) return stop(request, url, env);
-      if (pathname === "/unsubscribe" && method === "POST") return unsubscribe(url, env);
-      if (pathname === "/manage" && method === "GET") return manage(url, env);
-      if (pathname.startsWith("/api/")) {
-        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
-        if (pathname === "/api/watches" && method === "GET") return activeWatches(env);
-        if (pathname === "/api/notify" && method === "POST") return notify(request, env);
-        if (pathname === "/api/end" && method === "POST") return end(request, env);
-      }
-      if (pathname === "/") return Response.redirect(env.SITE, 302);
-      return json({ error: "not found" }, 404);
-    } catch (error) {
-      console.log(error && error.stack || String(error));
-      return withCors(json({ error: "Something went wrong on our side. Try again in a minute." }, 500), request, env);
-    }
+    // Links carry each watch's secret token, so plain http is only ever sent on to https.
+    if (url.protocol === "http:") return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 301);
+    return secured(await respond(request, url, env), env);
   },
 };
+
+async function respond(request, url, env) {
+  const { pathname } = url;
+  const method = request.method;
+  try {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: { ...corsHeaders(request, env),
+        "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
+    }
+    if (pathname === "/signup" && method === "POST") return withCors(await signup(request, env), request, env);
+    if (pathname === "/requested" && method === "POST") return withCors(await requested(request, env), request, env);
+    if (pathname === "/confirm" && method === "GET") return confirm(url, env);
+    if (pathname === "/stop" && (method === "GET" || method === "POST")) return stop(request, url, env);
+    if (pathname === "/unsubscribe" && method === "POST") return unsubscribe(url, env);
+    if (pathname === "/manage" && method === "GET") return manage(url, env);
+    if (pathname.startsWith("/api/")) {
+      if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+      if (pathname === "/api/watches" && method === "GET") return activeWatches(env);
+      if (pathname === "/api/notify" && method === "POST") return notify(request, env);
+      if (pathname === "/api/end" && method === "POST") return end(request, env);
+    }
+    if (pathname === "/") return Response.redirect(env.SITE, 302);
+    return json({ error: "not found" }, 404);
+  } catch (error) {
+    console.log(error && error.stack || String(error));
+    return withCors(json({ error: "Something went wrong on our side. Try again in a minute." }, 500), request, env);
+  }
+}
+
+// On every response. The pages run no scripts, so the policy allows none: only their own <style>, Google Fonts,
+// the site's icon, and forms that post back here. Nothing may frame them, and browsers stay on https.
+function secured(response, env) {
+  const result = new Response(response.body, response);
+  result.headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; " +
+    `font-src https://fonts.gstatic.com; img-src ${new URL(env.SITE).origin}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
+  result.headers.set("Strict-Transport-Security", "max-age=31536000");
+  result.headers.set("X-Content-Type-Options", "nosniff");
+  result.headers.set("X-Frame-Options", "DENY");
+  return result;
+}
 
 // --- Sign-up -----------------------------------------------------------------
 
@@ -88,13 +106,15 @@ async function signup(request, env) {
   // Camis sites don't say which sites fit a tent or RV, so those watches cover any site.
   let camping = Object.hasOwn(CAMPING, body.camping) && source.key !== "camis" ? body.camping : "any";
   const length = ["trailer", "motorhome", "rv"].includes(camping) ? clamp(parseInt(body.length, 10) || 0, 0, 60) : 0;
-  let name = String(body.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 120) || `${source.title} campground`;
+  // The name comes from the booking site, never from the request: the confirmation email can go to any address,
+  // so it must not carry words a stranger typed. If the booking site doesn't answer, a plain name stands in.
+  let name = `${source.title} campground`;
   try {
     const found = await lookUp(source.key, link, camping);
-    if (found) name = found;
+    if (found) name = String(found).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 120) || name;
   } catch (error) {
     if (error instanceof NotFound) return json({ error: error.message || "We couldn't find that campground. Check the link and try again." }, 400);
-    console.log(`Looking up ${source.key} failed: ${error}`); // keep the name the page sent
+    console.log(`Looking up ${source.key} failed: ${error}`);
   }
 
   const ip = (await sha256(`${request.headers.get("CF-Connecting-IP") || ""}|${env.API_TOKEN}`)).slice(0, 24);
@@ -189,6 +209,16 @@ async function lookUp(source, link, camping) {
     }
     const title = page.match(/<title>\s*Reserve \|\s*([^<]+?)\s*<\/title>/);
     return title ? decodeEntities(title[1]) : null;
+  }
+  if (source === "camis") {
+    // The park's name from its own booking site's list of parks, as alerts.py's Camis.name() does.
+    const [, host, location] = link.match(
+      /https?:\/\/((?:[\w-]+\.)*(?:goingtocamp\.com|pc\.gc\.ca|bcparks\.ca|ontarioparks\.ca))\/\S*?[?&]resourceLocationId=(-?\d+)/i);
+    const response = await get(`https://${host.toLowerCase()}/api/resourceLocation`);
+    if (!response.ok) return null;
+    const park = (await response.json()).find(p => String(p.resourceLocationId) === location);
+    if (!park) throw new NotFound();
+    return park.localizedValues?.[0]?.fullName || null;
   }
   return null;
 }
