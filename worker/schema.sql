@@ -25,11 +25,12 @@ CREATE TABLE IF NOT EXISTS sends (
   count INTEGER NOT NULL
 );
 
--- Your alerts on campswoop.com: logged-in browsers (a cookie, 30 days) and links to set a password (one use, within
--- an hour). Only SHA-256 hashes of their secrets are kept, and the rows go with the address's last watch.
+-- Your alerts on campswoop.com: logged-in browsers (a cookie, 30 days), browsers logged in to a sign-up whose address
+-- isn't confirmed yet (claim: the same cookie, while the sign-up waits) and links to set a password (one use, within an
+-- hour). Only SHA-256 hashes of their secrets are kept; browser and setup rows go with the address's last watch.
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,                    -- SHA-256 of the secret in the cookie or the link
-  kind TEXT NOT NULL,                     -- browser or setup
+  kind TEXT NOT NULL,                     -- browser, claim or setup
   email TEXT NOT NULL,
   created TEXT NOT NULL,
   expires TEXT NOT NULL
@@ -60,13 +61,21 @@ CREATE TABLE IF NOT EXISTS requested_sites (
   count INTEGER NOT NULL
 );
 
--- Sign Up on campswoop.com: the password, as a salted SHA-256 of the browser's key, waiting for a page opened from a
--- CampSwoop email in the same browser to turn it on (browser: a SHA-256 of that browser's sign-up cookie). One per
--- address, the newest; dropped after 7 days.
+-- Sign Up on campswoop.com: the password, as a salted SHA-256 of the browser's key. Signing up logs the browser in
+-- to it (a claim session) without the address's alerts; a page opened from a CampSwoop email in such a browser
+-- confirms the address and makes it the login. One per address, the newest; dropped after 7 days.
 CREATE TABLE IF NOT EXISTS signups (
   email TEXT PRIMARY KEY,
   salt TEXT NOT NULL,
-  hash TEXT NOT NULL,
-  browser TEXT NOT NULL,
+  hash TEXT NOT NULL,                     -- SHA-256 of salt:key
   created TEXT NOT NULL
+);
+
+-- Running counts for the owner's stats page (/stats/<STATS_TOKEN>), by name and day (Eastern time): signups (Sign Up
+-- on the site) and logins (an address's first login). Never deleted, so they count everything ever made.
+CREATE TABLE IF NOT EXISTS tally (
+  name TEXT NOT NULL,
+  day TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (name, day)
 );

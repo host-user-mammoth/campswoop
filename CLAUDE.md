@@ -39,13 +39,16 @@ email, and Google won't verify another account with the owner's phone, so the de
   watch, the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
   out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
   campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
-  alerts or a login. A password is set only after the address is proven, with no email of its own: Sign Up
-  waits in `signups` (one per address, the newest, 7 days) beside a hash of an HttpOnly cookie it gives that
-  browser, and only a page opened from a CampSwoop email for the address, in that same browser, turns it on
+  alerts or a login. A password becomes the login only after the address is proven, with no email of its
+  own: Sign Up waits in `signups` (one per address, the newest, 7 days) and logs that browser in at once to
+  a pending profile (a `claim` session: the address, none of its alerts), as its password does anywhere.
+  Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
   (Start my alerts on a confirm page, or Turn on my login under any email's page). Anyone can sign up with
-  any address, so the cookie is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise
-  Create a login (or Set a new password) on a page an email opened. Changing it on the site takes the
-  current one.
+  any address, so a pending profile never shows or changes alerts, and the claim is what keeps the owner's
+  taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
+  email opened. Changing it on the site takes the current one. The owner's numbers (accounts made, sign-ups,
+  alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo; counts only,
+  from `tally`, which nothing deletes.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.

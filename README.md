@@ -8,8 +8,9 @@ From then on CampSwoop checks every 5 minutes and emails you a link to each open
 up for your whole stay. Every alert has a link to stop it and one to see all of yours. To manage them on the
 site, **Log in** to **[Your alerts](https://campswoop.com/alerts/)** (the header's box, which becomes
 **Profile** once you're logged in) and stop, confirm or restart each one, or change the password. No login
-yet? **Sign Up** right under the login form, then open the link in a CampSwoop email for that address in the
-same browser (Confirm my alert, or All your alerts in an alert) and tap Start my alerts or Turn on my login.
+yet? **Sign Up** right under the login form: it logs you in at once, and your alerts show up there once you
+open the link in a CampSwoop email for that address in the same browser (Confirm my alert, or All your alerts
+in an alert) and tap Start my alerts or Turn on my login.
 The page any CampSwoop email opens also has **Create a login**, or **Set a new password** if you forget it.
 CampSwoop only ever emails you two things: the link to confirm an alert, and the alert itself.
 
@@ -67,12 +68,14 @@ Your alerts' password never leaves the browser: it becomes a key (PBKDF2, 600,00
 salted with the address), and the Worker keeps only a SHA-256 of that key with a random salt (`accounts`).
 A password counts only once the address is proven, and CampSwoop sends no email of its own for that. Sign Up
 keeps the password waiting, as the same kind of hash, for 7 days (`signups`, one per address, the newest),
-and gives the browser a random cookie whose hash is stored with it. Only a page opened from a CampSwoop
-email for that address (proving the inbox), in that browser (proving the sign-up), turns it on: Start my
-alerts on a confirm page, or Turn on my login under any email's page, each a button press on that page.
-So a stranger who signs up with someone else's address gets nothing: the owner's taps never turn on a
-sign-up made in another browser. Turning one on replaces an older password for the address and logs out
-every other browser; until then, logging in with it says the login isn't on yet. The other way in is Create
+and logs that browser in at once to a pending profile: the address, with none of its alerts and nothing to
+change (a `claim` in `sessions`); the password logs in to the same pending profile in any browser. Only a
+page opened from a CampSwoop email for that address (proving the inbox), in a browser logged in that way
+(proving the sign-up), turns it on: Start my alerts on a confirm page, or Turn on my login under any email's
+page, each a button press on that page. So a stranger who signs up with someone else's address gets an empty
+profile and nothing more: the owner's taps never turn on a sign-up made in another browser. Turning one on
+replaces an older password for the address and logs out every other browser, and signing up again logs out
+the browsers of the sign-up it replaces. The other way in is Create
 a login (or Set a new password) on a page opened from a CampSwoop email: it leads to the login page with a
 link that works once, within an hour, whose secret travels after `#`, so no server sees it. Changing the
 password on the site takes the current one. Logging in sets a random cookie for 30 days
@@ -116,6 +119,11 @@ npx wrangler d1 execute campswoop --remote --command "SELECT * FROM requested_si
    `gh secret set CAMPSWOOP_API_TOKEN -R host-user-mammoth/campswoop` (GitHub). Then
    `gh workflow run check.yml -R host-user-mammoth/campswoop`.
 5. **Replies (optional):** Cloudflare Email Routing can forward `alerts@campswoop.com` to any inbox you read.
+6. **Owner's numbers (optional):** make another long random token and `npx wrangler secret put STATS_TOKEN`
+   from `worker/`. `https://api.campswoop.com/stats/<that token>` then shows how many accounts have been made
+   and how many people signed up on the site (all time, this week, today and the last 14 days), plus accounts,
+   logged-in browsers, alerts and emails now. Counts only, never an address; the daily counts (`tally`) are
+   never deleted, so accounts stay counted after they go. A new token makes a new link and retires the old one.
 
 To test the Worker locally, put `RESEND_API_KEY=log` and an `API_TOKEN` in `worker/.dev.vars` (emails are
 printed instead of sent), run `npx wrangler d1 execute campswoop --local --file schema.sql` and

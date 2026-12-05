@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="/assets/site.css?v=20261205j">
+<link rel="stylesheet" href="/assets/site.css?v=20261205k">
 </head>
 <body class="account-page">
 
@@ -73,7 +73,8 @@
     </div>
   </section>
 
-  <!-- No email is sent for this: the password waits until a page opened from a CampSwoop email, in this browser, turns it on. -->
+  <!-- No email is sent for this. Signing up logs this browser in at once; the address's alerts show once a page opened
+       from a CampSwoop email, in a browser logged in this way, confirms the address. -->
   <section id="view-signup" aria-labelledby="signup-title" hidden>
     <p class="account-kicker">Your alerts</p>
     <h1 id="signup-title" tabindex="-1">Sign Up</h1>
@@ -93,22 +94,6 @@
       <button class="btn btn-ember" id="signup-button" type="submit">Sign up</button>
     </form>
     <p class="account-switch">Have a login? <a class="link" href="/alerts/" id="login-link">Log in</a></p>
-  </section>
-
-  <section id="view-signed-up" aria-labelledby="signed-up-title" hidden>
-    <p class="account-kicker">Signed up</p>
-    <h1 id="signed-up-title" tabindex="-1">One More Tap</h1>
-    <p class="account-lead">CampSwoop doesn't send sign-up emails. The login for <b id="signed-up-email"></b> turns on from an email
-      you get anyway, opened in this browser:</p>
-    <ul class="account-steps">
-      <li><b>Have alerts?</b> Tap Confirm my alert in a confirm email, or All your alerts in an alert, then Turn on my login.</li>
-      <li><b>No alerts yet?</b> Start a watch, then tap Confirm my alert in its email and Start my alerts.</li>
-    </ul>
-    <p class="account-aside">Opening the email on another device? The page it opens lets you choose your password there instead.</p>
-    <div class="account-actions">
-      <a class="btn btn-ember" href="/">Start a watch</a>
-      <a class="link" href="/alerts/" id="signed-up-back">Back to log in</a>
-    </div>
   </section>
 
   <section id="view-setup" aria-labelledby="setup-title" hidden>
@@ -135,6 +120,15 @@
     <h1 id="list-title" tabindex="-1">Your Alerts</h1>
     <p class="account-lead">For <b id="list-email"></b></p>
     <div class="result" id="list-note" role="status" hidden></div>
+    <!-- Logged in from Sign Up, before an email has confirmed the address: no alerts shown, whatever it has. -->
+    <div id="list-pending" hidden>
+      <p class="account-aside">Your alerts show up here once this address is confirmed. CampSwoop doesn't send sign-up emails;
+        it uses one you get anyway, opened in this browser:</p>
+      <ul class="account-steps">
+        <li><b>Have alerts?</b> Tap Confirm my alert in a confirm email, or All your alerts in an alert, then Turn on my login.</li>
+        <li><b>No alerts yet?</b> Start a watch, then tap Confirm my alert in its email and Start my alerts. That confirms it too.</li>
+      </ul>
+    </div>
     <ul class="alert-list" id="alert-list" aria-labelledby="list-title"></ul>
     <p class="account-empty" id="alert-empty" hidden>No alerts on this address right now.</p>
     <div class="account-actions">
@@ -182,6 +176,6 @@
   </div>
 </footer>
 
-<script src="/assets/account.js?v=20261205j"></script>
+<script src="/assets/account.js?v=20261205k"></script>
 </body>
 </html>
