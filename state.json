@@ -3,8 +3,7 @@
     "recgov|234032": "Alexander Springs Recreation Area, FL"
   },
   "places": {
-    "15c0a838b5b99967": "recgov|234032",
-    "c55cef0a5300540e": "recgov|232069"
+    "15c0a838b5b99967": "recgov|234032"
   },
   "watches": {
     "eME7SBJi7l6z": {
@@ -69,9 +68,6 @@
         "30980",
         "30989"
       ]
-    },
-    "s3HuL-ACLHPV": {
-      "open": []
     }
   }
 }
