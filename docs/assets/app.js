@@ -6,7 +6,8 @@
 const API = "https://api.campswoop.com";
 const RECGOV_SEARCH = "https://www.recreation.gov/api/search";
 const MAX_NIGHTS = 14;
-const MAP_MODULE = new URL("map.js", document.currentScript.src).href;
+// map.js carries app.js's ?v= tag, so one bump in index.html refreshes all three files.
+const MAP_MODULE = new URL("map.js" + new URL(document.currentScript.src).search, document.currentScript.src).href;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const saveData = navigator.connection?.saveData === true;
 const finePointer = () => !matchMedia("(pointer: coarse)").matches;

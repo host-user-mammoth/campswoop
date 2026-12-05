@@ -6,6 +6,9 @@ email, and Google won't verify another account with the owner's phone, so the de
 
 - `docs/` (GitHub Pages) is the site. `index.html` + `assets/site.css`, `app.js` (tabs, hero, sign-up)
   and `map.js` (MapLibre 5.24 globe, loaded on the Map tab). The sign-up posts to the Worker.
+  GitHub Pages lets browsers cache files for 10 minutes, so index.html loads site.css and app.js with a
+  `?v=` tag (map.js takes app.js's): bump it whenever any of the three changes, or visitors get the new
+  page with the old stylesheet.
 - Look: warm black `#0b0a09`, ember `#ff4a1c` as the only accent. Noto Serif Display for headlines (title
   case, two lines at most), Archivo for text, buttons and big figures (wide caps), Chivo Mono for short
   labels only; hairline rules, 2 px radii. Keep to this; no extra hues, no rounded cards, no glows.
