@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="assets/site.css?v=20261205h">
+<link rel="stylesheet" href="assets/site.css?v=20261205i">
 </head>
 <body data-tab="watch">
 <a class="skip" href="#watch" data-go="booking">Skip to the booking</a>
@@ -41,8 +41,7 @@
     <button class="tab" role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false" tabindex="-1">Map</button>
   </div>
   <div class="nav-right">
-    <a class="nav-link" href="/alerts/"><svg class="glyph nav-glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.25" r="2.75"/><path d="M2.5 14.25c.7-3.1 2.85-4.75 5.5-4.75s4.8 1.65 5.5 4.75"/></svg><span>Log in</span></a>
-    <a class="nav-cta" href="#watch" data-go="booking">Start a watch</a>
+    <a class="nav-box nav-link" href="/alerts/"><svg class="glyph nav-glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.25" r="2.75"/><path d="M2.5 14.25c.7-3.1 2.85-4.75 5.5-4.75s4.8 1.65 5.5 4.75"/></svg><span>Log in</span></a>
   </div>
 </header>
 
@@ -94,6 +93,19 @@
               <input class="field" type="number" id="length" min="8" max="60" inputmode="numeric" placeholder="25">
             </div>
             <p class="hint" id="camping-note" hidden>This booking site doesn't say which sites fit a tent or RV, so you'll hear about any open site.</p>
+          </div>
+        </details>
+        <!-- A password for Your alerts, sent with the sign-up as a key (never itself); confirming the alert turns it on. -->
+        <details class="options" id="login-options">
+          <summary>Login <b id="sum-login">Optional</b></summary>
+          <div class="options-body login-body">
+            <label for="password" class="field-label">Password</label>
+            <div class="password">
+              <input class="field" type="password" id="password" form="watch" autocomplete="new-password" minlength="8" maxlength="200"
+                     enterkeyhint="send" aria-describedby="password-hint">
+              <button type="button" class="show-password" aria-controls="password" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+            <p class="hint" id="password-hint">To log in here and manage all your alerts. It turns on when you confirm this alert from its email. At least 8 characters.</p>
           </div>
         </details>
         <p class="hint" id="nights">One site must be free for every night. Stays up to 14 nights.</p>
@@ -205,7 +217,7 @@
       </details>
       <details>
         <summary>How do I see or stop my alerts?</summary>
-        <p>Every email has a link to stop that alert and a link to see all of yours. Or make a login: choose Create a login on the page your confirm link opens, then log in to <a class="link" href="/alerts/">Your alerts</a> here any time.</p>
+        <p>Log in to <a class="link" href="/alerts/">Your alerts</a> here to see, stop and restart them all. To make a login, open Login under the booking and add a password when you start a watch; confirming that alert from its email turns it on. Every email also has a link to stop that alert and a link to see all of yours.</p>
       </details>
       <details>
         <summary>Is my email shared?</summary>
@@ -255,6 +267,6 @@
   </div>
 </footer>
 
-<script src="assets/app.js?v=20261205h"></script>
+<script src="assets/app.js?v=20261205i"></script>
 </body>
 </html>

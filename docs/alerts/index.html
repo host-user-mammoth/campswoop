@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="/assets/site.css?v=20261205h">
+<link rel="stylesheet" href="/assets/site.css?v=20261205i">
 </head>
 <body class="account-page">
 
@@ -33,8 +33,10 @@
     <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 21.5c6.5-.6 11-3.8 14-9.5 2.4 4.6 6.6 8.4 14 9.5-7.6 2.3-11.8 1.3-14-1.8-3 3.2-7.4 4-14 1.8z"/></svg>
     <span>CampSwoop</span>
   </a>
+  <!-- account.js shows Log in, or Log out once logged in; neither until it knows which. -->
   <div class="nav-right">
-    <a class="nav-cta" href="/">Start a watch</a>
+    <a class="nav-box" id="nav-login" href="/alerts/" hidden>Log in</a>
+    <button type="button" class="nav-box" id="nav-logout" hidden>Log out</button>
   </div>
 </header>
 
@@ -64,11 +66,12 @@
       <p class="form-error" id="login-error" hidden></p>
       <button class="btn btn-ember" id="login-button" type="submit">Log in</button>
     </form>
+    <!-- CampSwoop emails only confirm links and alerts, so a password comes from those: never from an email of its own. -->
     <div class="account-help">
-      <p><b>Forgot your password, or never made one?</b> We'll email the address above a link to set one.
-        Pages you open from CampSwoop emails have a button for it too.</p>
-      <button type="button" class="link" id="link-button">Email me a link</button>
-      <div class="result" id="link-note" role="status" hidden></div>
+      <p><b>No password yet?</b> Add one under Login when you start a watch: confirming that alert turns it on.
+        Already have alerts? The link in any CampSwoop email opens a page with Create a login.</p>
+      <a class="link" href="/#password">Start a watch with a password</a>
+      <p><b>Forgot your password?</b> The link in any CampSwoop email opens a page with Set a new password.</p>
     </div>
   </section>
 
@@ -100,8 +103,36 @@
     <p class="account-empty" id="alert-empty" hidden>No alerts on this address right now.</p>
     <div class="account-actions">
       <a class="btn btn-ember" href="/">Start a watch</a>
-      <button type="button" class="link" id="logout-button">Log out</button>
+      <button type="button" class="link" id="change-link">Change password</button>
     </div>
+  </section>
+
+  <section id="view-change" aria-labelledby="change-title" hidden>
+    <p class="account-kicker">Your login</p>
+    <h1 id="change-title" tabindex="-1">Change Password</h1>
+    <p class="account-lead">Any other device logged in with the old one will be logged out.</p>
+    <form class="account-form" id="change-form" method="post" novalidate>
+      <label class="field-label" for="change-email">Email</label>
+      <input class="field" id="change-email" name="email" type="email" autocomplete="username" readonly>
+      <label class="field-label" for="change-current">Current password</label>
+      <div class="password">
+        <input class="field" id="change-current" name="password" type="password" autocomplete="current-password" maxlength="200" required
+               aria-describedby="change-error">
+        <button type="button" class="show-password" aria-controls="change-current" aria-label="Show current password" aria-pressed="false">Show</button>
+      </div>
+      <label class="field-label" for="change-new">New password</label>
+      <div class="password">
+        <input class="field" id="change-new" name="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="200"
+               required aria-describedby="change-hint change-error">
+        <button type="button" class="show-password" aria-controls="change-new" aria-label="Show new password" aria-pressed="false">Show</button>
+      </div>
+      <p class="hint" id="change-hint">At least 8 characters. A few words in a row make a strong one.</p>
+      <p class="form-error" id="change-error" hidden></p>
+      <div class="account-actions">
+        <button class="btn btn-ember" id="change-button" type="submit">Save password</button>
+        <button type="button" class="link" id="change-cancel">Cancel</button>
+      </div>
+    </form>
   </section>
 
   <noscript><p class="account-lead">Your alerts needs JavaScript. Every CampSwoop alert email also has a link to all your alerts.</p></noscript>
@@ -114,6 +145,6 @@
   </div>
 </footer>
 
-<script src="/assets/account.js?v=20261205h"></script>
+<script src="/assets/account.js?v=20261205i"></script>
 </body>
 </html>

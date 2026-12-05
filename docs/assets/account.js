@@ -1,8 +1,9 @@
 /* CampSwoop: Your alerts (campswoop.com/alerts/). Logs in to api.campswoop.com with an email and a password, then
-   lists every alert on the address with buttons to stop, confirm or restart each. The password never leaves this
-   page: it becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address), and only the key is sent.
-   A link to set a password arrives as #setup=… (from Create a login on a CampSwoop page, or an email); it's read
-   and taken out of the address bar straight away. */
+   lists every alert on the address with buttons to stop, confirm or restart each, and changes the password. The
+   password never leaves this page: it becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address),
+   and only the key is sent; app.js makes the same key for a password chosen with a sign-up. A link to set a
+   password arrives as #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of
+   the address bar straight away. */
 "use strict";
 
 const API = "https://api.campswoop.com";
@@ -46,8 +47,12 @@ async function passwordKey(email, password) {
 }
 
 // ---------------------------------------------------------------- Views
+// The header's box says Log out while logged in (the list, Change password) and Log in otherwise.
 function show(view, { focus = false } = {}) {
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== view;
+  const inside = view === "view-list" || view === "view-change";
+  $("nav-logout").hidden = !inside;
+  $("nav-login").hidden = inside || view === "view-wait";
   if (focus) $(view).querySelector("h1").focus();
 }
 
@@ -87,7 +92,6 @@ function idle(button) {
 function showLogin(message = "", kind = "ok") {
   setupSecret = "";
   note("login-note", message, kind);
-  note("link-note");
   show("view-login", { focus: Boolean(message) && !finePointer });
   if (finePointer) ($("login-email").value ? $("login-password") : $("login-email")).focus();
 }
@@ -156,17 +160,13 @@ $("login-form").addEventListener("submit", async event => {
   loggedIn(data, { focus: true });
 });
 
-$("link-button").addEventListener("click", async () => {
-  const emailField = $("login-email"), button = $("link-button");
-  if (button.disabled) return;
+// Log in in the header, on this page: the form, rather than loading the page again (a new tab still opens one).
+$("nav-login").addEventListener("click", event => {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
   clearErrors();
-  note("link-note");
-  const email = emailField.value.trim().toLowerCase();
-  if (!validEmail(email)) return fieldError("login-error", "Enter your email above, then choose Email me a link.", emailField);
-  busy(button, "Sending…");
-  const data = await call("/account/link", { email });
-  idle(button);
-  note("link-note", data.message || data.error, data.error ? "error" : "ok");
+  showLogin();
+  if (!finePointer) $("login-email").focus();
 });
 
 // ---------------------------------------------------------------- Setting a password
@@ -204,13 +204,51 @@ $("setup-form").addEventListener("submit", async event => {
 });
 
 // The key takes a moment (on purpose); browsers without Web Crypto can't log in safely.
-async function withKey(email, password, send) {
-  let key;
-  try { key = await passwordKey(email, password); } catch {
+async function withKey(email, passwords, send) {
+  let keys;
+  try { keys = await Promise.all([passwords].flat().map(password => passwordKey(email, password))); } catch {
     return { error: "This browser can't log in securely. Try an up-to-date Chrome, Safari, Firefox or Edge." };
   }
-  return send(key);
+  return send(...keys);
 }
+
+// ---------------------------------------------------------------- Changing the password
+$("change-link").addEventListener("click", () => {
+  clearErrors();
+  note("list-note");
+  $("change-email").value = $("list-email").textContent;
+  $("change-current").value = $("change-new").value = "";
+  show("view-change", { focus: !finePointer });
+  if (finePointer) $("change-current").focus();
+});
+
+$("change-cancel").addEventListener("click", () => {
+  clearErrors();
+  show("view-list");
+  $("change-link").focus();
+});
+
+$("change-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const current = $("change-current"), fresh = $("change-new"), button = $("change-button");
+  if (button.disabled) return;
+  clearErrors();
+  if (!current.value) return fieldError("change-error", "Enter your current password.", current);
+  if ([...fresh.value].length < MIN_PASSWORD) return fieldError("change-error", `Use at least ${MIN_PASSWORD} characters for the new one.`, fresh);
+  hidePassword(current);
+  hidePassword(fresh);
+  busy(button, "Saving…");
+  const data = await withKey($("change-email").value, [current.value, fresh.value],
+                             (old, key) => call("/account/change", { current: old, key }));
+  idle(button);
+  if (data.status === 401) {
+    forget();
+    return showLogin(data.error, "error");
+  }
+  if (!data.alerts) return fieldError("change-error", data.error, data.status === 403 || data.status === 429 ? current : fresh);
+  current.value = fresh.value = "";
+  loggedIn(data, { focus: true, message: "Password changed. Any other device logged in with the old one is logged out." });
+});
 
 // ---------------------------------------------------------------- The list
 let changing = false; // one change at a time; the other buttons keep their look meanwhile
@@ -234,13 +272,16 @@ $("alert-list").addEventListener("click", async event => {
   ($("alert-list").querySelector(`button[data-id="${CSS.escape(id)}"]`) || $("list-title")).focus();
 });
 
-$("logout-button").addEventListener("click", async () => {
-  const button = $("logout-button");
+$("nav-logout").addEventListener("click", async () => {
+  const button = $("nav-logout");
   if (button.disabled) return;
   busy(button, "Logging out…");
   const data = await call("/account/logout", {});
   idle(button);
-  if (data.error) return note("list-note", data.error, "error");
+  if (data.error) {
+    show("view-list");
+    return note("list-note", data.error, "error");
+  }
   forget();
   $("login-password").value = "";
   showLogin("You're logged out on this device.");

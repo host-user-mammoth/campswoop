@@ -124,10 +124,14 @@ function updateNav() {
 }
 addEventListener("scroll", updateNav, { passive: true });
 
-// The header's Log in reads "Your alerts" while this browser is logged in (account.js keeps when that ends).
-try {
-  if (Number(localStorage.getItem("campswoop-login")) > Date.now()) document.querySelector(".nav-link span").textContent = "Your alerts";
-} catch { /* storage off */ }
+// While this browser is logged in (account.js keeps when that ends), the header's Log in reads "Your alerts" and the
+// booking stops offering a password: the address has one.
+let loggedIn = false;
+try { loggedIn = Number(localStorage.getItem("campswoop-login")) > Date.now(); } catch { /* storage off */ }
+if (loggedIn) {
+  document.querySelector(".nav-link span").textContent = "Your alerts";
+  $("login-options").hidden = true;
+}
 
 // ---------------------------------------------------------------- Reveal on scroll
 document.documentElement.classList.add("reveal-on"); // sections hide only once something is here to reveal them
@@ -405,10 +409,31 @@ function campingText() {
   return name + (["trailer", "motorhome"].includes(kind) && length > 0 ? `, ${length} ft` : "");
 }
 
-// ---------------------------------------------------------------- The booking: email and sending
+// ---------------------------------------------------------------- The booking: email, password and sending
 const validEmail = text => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text.trim());
+const MIN_PASSWORD = 8;
 let sending = false;
 let sentKey = ""; // the last sign-up that went through
+
+// Login, under the booking: an optional password for Your alerts, sent as the key account.js makes from it when
+// logging in (PBKDF2, 600,000 rounds of SHA-256, salted with the address), so the password never leaves the browser.
+// Keep this in step with passwordKey there. Confirming the alert from its email turns the login on.
+const password = () => ($("login-options").hidden ? "" : $("password").value);
+const shortPassword = () => password() !== "" && [...password()].length < MIN_PASSWORD;
+async function passwordKey(email, text) {
+  const bytes = value => new TextEncoder().encode(value);
+  const material = await crypto.subtle.importKey("raw", bytes(text.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: bytes(`campswoop:${email}`), iterations: 600000 },
+                                              material, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+$("password").addEventListener("input", update);
+$("login-options").querySelector(".show-password").addEventListener("click", event => {
+  const toggle = event.currentTarget, field = $("password"), showing = field.type === "text";
+  field.type = showing ? "password" : "text";
+  toggle.textContent = showing ? "Show" : "Hide";
+  toggle.setAttribute("aria-pressed", String(!showing));
+});
 
 function signup() {
   const s = stay();
@@ -430,17 +455,20 @@ function update() {
     : `One site must be free for every night. Stays up to ${MAX_NIGHTS} nights.`;
   $("camping-note").hidden = !state.place?.noFilter;
   $("sum-rig").textContent = campingText();
+  $("sum-login").textContent = !password() ? "Optional" : shortPassword() ? "Too short" : "Password added";
 
   const email = $("email").value.trim();
   const data = signup();
-  // After a sign-up the button rests until something changes, so the same watch isn't sent twice.
-  const alreadySent = !!data && sentKey === JSON.stringify(data.body);
+  // After a sign-up the button rests until something changes (a password added after counts), so the same watch
+  // isn't sent twice.
+  const alreadySent = !!data && sentKey === JSON.stringify([data.body, password()]);
   const button = $("signup-button");
-  button.disabled = !data || !validEmail(email) || sending || alreadySent;
+  button.disabled = !data || !validEmail(email) || sending || alreadySent || shortPassword();
   button.firstChild.textContent = sending ? "Sending… " : alreadySent ? "Sent " : "Watch ";
   // Say what's missing rather than leaving a silent, disabled button.
   const emailNeed = !email ? "your email" : !validEmail(email) ? "a complete email address" : "";
-  const missing = [!state.place && "a campground", !s.start && "your dates", emailNeed].filter(Boolean);
+  const missing = [!state.place && "a campground", !s.start && "your dates", emailNeed,
+                   shortPassword() && `a password of ${MIN_PASSWORD} or more characters (or none)`].filter(Boolean);
   $("needs").textContent = missing.length && !sending
     ? `Still needed: ${missing.length < 2 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`}.` : "";
 }
@@ -449,19 +477,27 @@ $("email").addEventListener("input", update);
 $("watch").addEventListener("submit", async event => {
   event.preventDefault();
   const data = signup();
-  if (!data || !validEmail($("email").value) || sending) return;
+  if (!data || !validEmail($("email").value) || sending || shortPassword()) return;
+  const chosen = password();
+  if ($("password").type === "text") $("login-options").querySelector(".show-password").click(); // dots again, for password managers
   sending = true;
   update();
   let result;
   try {
+    const body = { ...data.body };
+    if (chosen) {
+      try { body.key = await passwordKey(body.email.toLowerCase(), chosen); } catch {
+        throw new Error("This browser can't make a login securely. Try an up-to-date Chrome, Safari, Firefox or Edge, or leave the password empty.");
+      }
+    }
     const response = await fetch(`${API}/signup`, { method: "POST", headers: { "Content-Type": "application/json" },
-                                                    body: JSON.stringify(data.body) });
+                                                    body: JSON.stringify(body) });
     result = await response.json();
   } catch (error) {
-    result = { error: "We couldn't reach CampSwoop. Check your connection and try again." };
+    result = { error: error.message.startsWith("This browser") ? error.message : "We couldn't reach CampSwoop. Check your connection and try again." };
   }
   sending = false;
-  if (result.ok) sentKey = JSON.stringify(data.body);
+  if (result.ok) sentKey = JSON.stringify([data.body, chosen]);
   update();
   // Shown before the text goes in, so screen readers announce it.
   const box = $("result");
@@ -525,6 +561,8 @@ window.CampSwoop = { watchFromMap, showTab };
     if (kind.value !== "any") $("options").open = true;
   }
   if (/^\d{1,2}$/.test(params.get("length") || "")) $("length").value = params.get("length");
+  // From Your alerts' "Start a watch with a password": Login open, ready for one.
+  if (location.hash === "#password" && !loggedIn) $("login-options").open = true;
   update();
   showTab(location.hash === "#map" && !params.get("link") ? "map" : "watch", { scroll: false });
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

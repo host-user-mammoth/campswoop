@@ -115,7 +115,9 @@ function createHandler(root, { log } = {}) {
     res.writeHead(range ? 206 : 200, { 'Cache-Control': 'no-store', ...headers });
     if (log) log(`${range ? 206 : 200} ${req.method} ${req.url}${range ? ` (bytes ${start}-${end}/${size})` : ''}`);
     if (req.method === 'HEAD' || size === 0) return res.end();
-    // Browsers cancel media requests mid-file all the time; pipeline tidies up both streams.
+    // Browsers cancel media requests mid-file all the time; pipeline tidies up both streams. One cancelled while the
+    // file was being looked up has nothing left to pipe to (and pipeline would throw).
+    if (res.destroyed) return;
     pipeline(fs.createReadStream(file, { start, end }), res, () => {});
   };
 }

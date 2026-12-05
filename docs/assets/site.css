@@ -63,7 +63,7 @@ p, li, dd, summary { text-wrap: pretty; }
 :focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; }
 /* Controls answer on touch-down and never select their own labels on a long press. */
 button, a, label, summary, [role="tab"] { touch-action: manipulation; }
-button, .btn, .nav-cta, .chips label, .toggle, summary {
+button, .btn, .nav-box, .chips label, .toggle, summary {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 
@@ -206,37 +206,25 @@ button, .btn, .nav-cta, .chips label, .toggle, summary {
   position: absolute; top: 3px; bottom: 3px; left: 0; width: 1px; background: var(--ink);
   transform-origin: 0 0; transform: scaleX(0); transition: transform 0.3s var(--ease-in-out);
 }
-.nav-cta {
-  font-size: 12px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.18em; text-transform: uppercase;
-  text-decoration: none; padding: 12px 18px; border: 1px solid var(--edge); border-radius: 2px;
-  transition: border-color 0.2s, background-color 0.2s, color 0.2s, transform 0.16s var(--ease-out);
-}
-.nav-cta:active { transform: scale(0.97); }
-body[data-tab="map"] .nav-cta { visibility: hidden; }
-/* Log in (or Your alerts, once logged in) sits beside the call to action: in words where the bar has room, and
-   below 1000 px as a person glyph in a square like the Watch/Map switch, its words kept for screen readers. */
+/* The one box on the right of the bar: Log in (Your alerts once this browser is logged in), or on Your alerts itself
+   Log in and Log out. */
 .nav-right { display: flex; align-items: center; gap: 22px; }
-.nav-link {
-  display: inline-flex; min-height: 44px; align-items: center;
-  font-size: 12px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.18em; text-transform: uppercase;
-  color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px;
-  transition: color 0.2s, text-decoration-color 0.2s, border-color 0.2s;
+.nav-box {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px;
+  font: inherit; font-size: 12px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.18em; text-transform: uppercase;
+  color: var(--ink); text-decoration: none; background: rgba(11, 10, 9, 0.35); border: 1px solid var(--edge); border-radius: 2px;
+  cursor: pointer; transition: border-color 0.2s, background-color 0.2s, color 0.2s, transform 0.16s var(--ease-out);
 }
-.nav-link:active { color: var(--ember-hi); }
+.nav-box:active { color: var(--ember-hi); transform: scale(0.97); }
+/* On the main page, below 761 px it becomes a person glyph in a square like the Watch/Map switch, its words kept for
+   screen readers. */
 .nav-glyph { display: none; }
-@media (max-width: 999px) {
-  .nav-right { gap: 12px; }
-  .nav-link {
-    justify-content: center; width: 40px; height: 40px; min-height: 40px; color: var(--ink); text-decoration: none;
-    border: 1px solid var(--line-strong); border-radius: 2px; background: rgba(11, 10, 9, 0.6);
-  }
+@media (max-width: 760px) {
+  .nav-link { width: 40px; height: 40px; min-height: 40px; padding: 0; border-color: var(--line-strong); background: rgba(11, 10, 9, 0.6); }
   .nav-link .nav-glyph { display: block; width: 18px; height: 18px; }
   .nav-link span {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: -1px;
   }
-}
-@media (hover: hover) and (pointer: fine) {
-  .nav-link:hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); border-color: var(--ember); }
 }
 
 /* ---------- Hero: everything at the top ---------- */
@@ -361,6 +349,8 @@ body[data-tab="map"] .nav-cta { visibility: hidden; }
 .chips label:has(input:checked) { border-color: var(--ember); background: var(--ember-soft); color: var(--ink); }
 .chips label:has(input:focus-visible) { outline: 2px solid var(--ember); outline-offset: 3px; }
 .length { margin-top: 14px; max-width: 180px; }
+.login-body .password { max-width: 340px; }
+.login-body .hint { max-width: 52ch; }
 .result { margin-top: 12px; padding: 14px 16px; font-size: 15px; border: 1px solid var(--line-strong); background: var(--surface); animation: settle 0.24s var(--ease-out) both; }
 /* Success is calm and neutral; ember borders mean something needs fixing. */
 .result.ok { border-color: var(--edge); background: var(--surface-2); color: var(--ink); }
@@ -488,7 +478,6 @@ body[data-tab="map"] .footer { display: none; }
 /* One column under the nav, like the Worker's pages: a mono kicker, the serif headline, hairline rules and one
    ember button. Each view settles in as it appears. */
 .account-page { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
-.account-page .nav-cta { display: inline-block; }
 .account {
   flex: 1; width: 100%; max-width: calc(640px + 2 * var(--gutter)); margin: 0 auto;
   padding: calc(var(--nav-h) + clamp(8px, 2vh, 24px)) var(--gutter) clamp(64px, 12vh, 120px);
@@ -534,8 +523,9 @@ body[data-tab="map"] .footer { display: none; }
 .link[aria-busy="true"]:disabled { opacity: 0.6; cursor: progress; }
 .account-help { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--line); max-width: 54ch; font-size: 15px; line-height: 1.55; color: var(--ink-2); }
 .account-help b { color: var(--ink); font-weight: 600; }
-.account-help .link { min-height: 44px; margin-top: 4px; font-size: 15px; }
-.account-help .result { margin: 8px 0 0; }
+.account-help .link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 2px; font-size: 15px; }
+.account-help .link + p { margin-top: 12px; }
+.account-form .account-actions { margin-top: 4px; }
 .alert-list { list-style: none; margin: 0 0 34px; padding: 0; border-top: 1px solid var(--line); }
 .alert-list li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px 24px;
@@ -682,7 +672,7 @@ body[data-tab="map"] .footer { display: none; }
   .btn-ghost:hover { border-color: var(--ink); background: rgba(244, 239, 230, 0.08); }
   .link:not(:disabled):hover { color: var(--ember-hi); text-decoration-color: var(--ember-hi); }
   .tab[aria-selected="false"]:hover { color: var(--ink); }
-  .nav-cta:hover { border-color: var(--ember); color: var(--ember-hi); }
+  .nav-box:hover { border-color: var(--ember); color: var(--ember-hi); }
   .field:hover:not(:focus) { border-bottom-color: rgba(244, 239, 230, 0.55); }
   .cell:hover:not(:focus-within) { background: rgba(244, 239, 230, 0.03); }
   .clear:hover { color: var(--ember-hi); }
@@ -716,8 +706,8 @@ body[data-tab="map"] .footer { display: none; }
     animation-play-state: running !important; transition-delay: 0s !important;
   }
   .reveal-on .reveal { opacity: 1; transform: none; transition: none; }
-  .btn, .chips label, .nav-cta, .locate, .replay, .tab-ink, .map-side, .map-detail, .globe-link img { transition-property: opacity, color, background-color, border-color; }
-  .btn:active, .chips label:active, .nav-cta:active, .locate:active, .replay:active { transform: none; }
+  .btn, .chips label, .nav-box, .locate, .replay, .tab-ink, .map-side, .map-detail, .globe-link img { transition-property: opacity, color, background-color, border-color; }
+  .btn:active, .chips label:active, .nav-box:active, .locate:active, .replay:active { transform: none; }
   .account-back:hover .arrow, .account-back:active .arrow { transform: none; }
 }
 
@@ -748,7 +738,6 @@ body[data-tab="map"] .footer { display: none; }
   .brand-mark { width: 22px; height: 22px; }
   .tabs { position: relative; left: auto; top: auto; transform: none; margin-left: auto; }
   .tab { padding: 0 14px; }
-  .nav-cta { display: none; }
   /* Phones: a short band of video under the nav, then the words and the booking straight away. */
   .hero-media, .hero-shade { inset: 0 0 auto 0; height: 34svh; }
   /* No push-in here: a scaled video would overhang its fade by a few pixels. */
