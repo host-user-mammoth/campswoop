@@ -1,0 +1,294 @@
+/* CampSwoop: Your alerts (campswoop.com/alerts/). Logs in to api.campswoop.com with an email and a password, then
+   lists every alert on the address with buttons to stop, confirm or restart each. The password never leaves this
+   page: it becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address), and only the key is sent.
+   A link to set a password arrives as #setup=… (from Create a login on a CampSwoop page, or an email); it's read
+   and taken out of the address bar straight away. */
+"use strict";
+
+const API = "https://api.campswoop.com";
+const HINT = "campswoop-login"; // when this browser's login ends; app.js then calls the header link "Your alerts"
+const ROUNDS = 600000; // never change: every saved password's key depends on it, as on the address and NFKC below
+const MIN_PASSWORD = 8;
+const LABELS = { confirm: "Confirm", stop: "Stop", restart: "Restart" };
+const DONE = {
+  confirm: name => `Alerts for ${name} are on. We'll email you the moment a site opens.`,
+  stop: name => `Alerts for ${name} are stopped.`,
+  restart: name => `Alerts for ${name} are on again. We'll email you the moment a site opens.`,
+};
+const $ = id => document.getElementById(id);
+const finePointer = matchMedia("(pointer: fine)").matches;
+const validEmail = text => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text);
+let setupSecret = "";
+let names = {}; // alert id → campground name, from the last list
+
+// ---------------------------------------------------------------- The API
+// Every call carries the login cookie (credentials), and answers with JSON; a failed one gives { error }.
+async function call(path, body) {
+  const init = { credentials: "include", cache: "no-store" };
+  if (body) Object.assign(init, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const response = await fetch(API + path, init);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok && !data.error) data.error = "Something went wrong on our side. Try again in a minute.";
+    return { ...data, status: response.status };
+  } catch {
+    return { error: "We couldn't reach CampSwoop. Check your connection and try again.", status: 0 };
+  }
+}
+
+// What's sent instead of the password. The address salts it, so the same password makes a different key on each.
+async function passwordKey(email, password) {
+  const bytes = text => new TextEncoder().encode(text);
+  const material = await crypto.subtle.importKey("raw", bytes(password.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: bytes(`campswoop:${email}`), iterations: ROUNDS },
+                                              material, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------------------------------------------------------------- Views
+function show(view, { focus = false } = {}) {
+  for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== view;
+  if (focus) $(view).querySelector("h1").focus();
+}
+
+// The boxes above a form or list (.result): text, and whether it's good news or a problem.
+function note(id, text = "", kind = "ok") {
+  const box = $(id);
+  box.className = `result ${kind}`;
+  box.textContent = text;
+  box.hidden = !text;
+}
+
+function fieldError(id, text, field) {
+  $(id).textContent = text;
+  $(id).hidden = false;
+  field.setAttribute("aria-invalid", "true");
+  field.focus();
+}
+
+function clearErrors() {
+  for (const error of document.querySelectorAll(".form-error")) { error.hidden = true; error.textContent = ""; }
+  for (const field of document.querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
+}
+
+function busy(button, label) {
+  button.dataset.label = button.textContent;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  if (label) button.textContent = label;
+}
+
+function idle(button) {
+  button.disabled = false;
+  button.removeAttribute("aria-busy");
+  if (button.dataset.label) button.textContent = button.dataset.label;
+}
+
+function showLogin(message = "", kind = "ok") {
+  setupSecret = "";
+  note("login-note", message, kind);
+  note("link-note");
+  show("view-login", { focus: Boolean(message) && !finePointer });
+  if (finePointer) ($("login-email").value ? $("login-password") : $("login-email")).focus();
+}
+
+function loggedIn(data, { focus = false, message = "" } = {}) {
+  remember(data.expires);
+  render(data);
+  note("list-note", message);
+  show("view-list", { focus });
+}
+
+function render(data) {
+  $("list-email").textContent = data.email;
+  names = Object.fromEntries(data.alerts.map(alert => [alert.id, alert.name]));
+  $("alert-list").replaceChildren(...data.alerts.map(alert => {
+    const item = document.createElement("li");
+    if (!alert.live) item.className = "past";
+    const text = document.createElement("div");
+    text.append(element("strong", alert.name), element("span", `${alert.stay} · ${alert.rig}`));
+    if (alert.label) text.append(element("em", alert.label));
+    item.append(text);
+    if (alert.actions.length) {
+      const actions = element("div", "", "alert-actions");
+      for (const action of alert.actions) {
+        const button = element("button", LABELS[action], action === "confirm" ? "btn btn-ember" : "btn btn-ghost");
+        Object.assign(button, { type: "button" });
+        Object.assign(button.dataset, { id: alert.id, action });
+        button.setAttribute("aria-label", `${LABELS[action]} alerts for ${alert.name}`);
+        actions.append(button);
+      }
+      item.append(actions);
+    }
+    return item;
+  }));
+  $("alert-list").hidden = !data.alerts.length;
+  $("alert-empty").hidden = data.alerts.length > 0;
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+// The site's header says "Your alerts" rather than "Log in" until this login ends (app.js).
+function remember(expires) { try { localStorage.setItem(HINT, String(Date.parse(expires) || 0)); } catch { /* storage off */ } }
+function forget() { try { localStorage.removeItem(HINT); } catch { /* storage off */ } }
+
+// ---------------------------------------------------------------- Logging in
+$("login-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const emailField = $("login-email"), passwordField = $("login-password"), button = $("login-button");
+  if (button.disabled) return;
+  clearErrors();
+  note("login-note");
+  const email = emailField.value.trim().toLowerCase();
+  if (!validEmail(email)) return fieldError("login-error", "Enter the email you signed up with.", emailField);
+  if (!passwordField.value) return fieldError("login-error", "Enter your password.", passwordField);
+  hidePassword(passwordField);
+  busy(button, "Logging in…");
+  const data = await withKey(email, passwordField.value, key => call("/account/login", { email, key }));
+  idle(button);
+  if (!data.alerts) return fieldError("login-error", data.error, passwordField);
+  passwordField.value = "";
+  loggedIn(data, { focus: true });
+});
+
+$("link-button").addEventListener("click", async () => {
+  const emailField = $("login-email"), button = $("link-button");
+  if (button.disabled) return;
+  clearErrors();
+  note("link-note");
+  const email = emailField.value.trim().toLowerCase();
+  if (!validEmail(email)) return fieldError("login-error", "Enter your email above, then choose Email me a link.", emailField);
+  busy(button, "Sending…");
+  const data = await call("/account/link", { email });
+  idle(button);
+  note("link-note", data.message || data.error, data.error ? "error" : "ok");
+});
+
+// ---------------------------------------------------------------- Setting a password
+async function openSetup(secret) {
+  show("view-wait");
+  const data = await call("/account/setup", { setup: secret });
+  if (!data.email) return showLogin(data.error, "error");
+  setupSecret = secret;
+  clearErrors();
+  $("setup-email").value = data.email;
+  $("setup-kicker").textContent = data.hasLogin ? "Your login" : "Create a login";
+  $("setup-title").textContent = data.hasLogin ? "Set a New Password" : "Choose a Password";
+  $("setup-lead").textContent = data.hasLogin
+    ? "Anywhere you're logged in with the old one will be logged out."
+    : "Then log in here any time to see and manage all your alerts.";
+  show("view-setup");
+  if (finePointer) $("setup-password").focus();
+}
+
+$("setup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const field = $("setup-password"), button = $("setup-button");
+  if (button.disabled) return;
+  clearErrors();
+  if ([...field.value].length < MIN_PASSWORD) return fieldError("setup-error", `Use at least ${MIN_PASSWORD} characters.`, field);
+  hidePassword(field);
+  busy(button, "Saving…");
+  const data = await withKey($("setup-email").value, field.value, key => call("/account/password", { setup: setupSecret, key }));
+  idle(button);
+  if (data.status === 404) return showLogin(data.error, "error"); // the link expired or was used meanwhile
+  if (!data.alerts) return fieldError("setup-error", data.error, field);
+  field.value = "";
+  setupSecret = "";
+  loggedIn(data, { focus: true, message: "Password saved. You're logged in on this device." });
+});
+
+// The key takes a moment (on purpose); browsers without Web Crypto can't log in safely.
+async function withKey(email, password, send) {
+  let key;
+  try { key = await passwordKey(email, password); } catch {
+    return { error: "This browser can't log in securely. Try an up-to-date Chrome, Safari, Firefox or Edge." };
+  }
+  return send(key);
+}
+
+// ---------------------------------------------------------------- The list
+let changing = false; // one change at a time; the other buttons keep their look meanwhile
+$("alert-list").addEventListener("click", async event => {
+  const button = event.target.closest("button[data-action]");
+  if (!button || changing) return;
+  const { id, action } = button.dataset;
+  changing = true;
+  busy(button);
+  const data = await call("/account/alert", { id, action });
+  changing = false;
+  if (data.status === 401) {
+    forget();
+    return showLogin(data.error, "error");
+  }
+  const name = names[id];
+  if (data.alerts) render(data);
+  else idle(button);
+  note("list-note", data.error || DONE[action](name), data.error ? "error" : "ok");
+  // Focus stays with the alert that changed: its new button, or the message when it has none.
+  ($("alert-list").querySelector(`button[data-id="${CSS.escape(id)}"]`) || $("list-title")).focus();
+});
+
+$("logout-button").addEventListener("click", async () => {
+  const button = $("logout-button");
+  if (button.disabled) return;
+  busy(button, "Logging out…");
+  const data = await call("/account/logout", {});
+  idle(button);
+  if (data.error) return note("list-note", data.error, "error");
+  forget();
+  $("login-password").value = "";
+  showLogin("You're logged out on this device.");
+});
+
+// ---------------------------------------------------------------- Show password
+for (const toggle of document.querySelectorAll(".show-password")) {
+  toggle.addEventListener("click", () => {
+    const field = $(toggle.getAttribute("aria-controls"));
+    const showing = field.type === "text";
+    field.type = showing ? "password" : "text";
+    toggle.textContent = showing ? "Show" : "Hide";
+    toggle.setAttribute("aria-pressed", String(!showing));
+  });
+}
+
+// Back to dots before sending, so password managers see a password field.
+function hidePassword(field) {
+  if (field.type === "text") field.parentElement.querySelector(".show-password").click();
+}
+
+for (const field of document.querySelectorAll(".account-form .field")) {
+  field.addEventListener("input", () => field.removeAttribute("aria-invalid"));
+}
+
+// ---------------------------------------------------------------- Start
+// The link's secret comes out of the address bar (and so out of history) before anything else happens.
+function setupFromHash() {
+  const match = /^#setup=([\w-]{20,64})$/.exec(location.hash);
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  return match ? match[1] : "";
+}
+
+addEventListener("hashchange", () => {
+  const secret = setupFromHash();
+  if (secret) openSetup(secret);
+});
+
+(async function start() {
+  // Inside another website's frame the login cookie isn't sent (SameSite) and presses could be tricked: don't run.
+  if (window.top !== window.self) {
+    $("main").replaceChildren(Object.assign(element("a", "Open Your alerts on campswoop.com", "link"), { href: location.href, target: "_top" }));
+    return;
+  }
+  const secret = setupFromHash();
+  if (secret) return openSetup(secret);
+  const data = await call("/account");
+  if (data.alerts) return loggedIn(data);
+  forget();
+  showLogin(data.error, "error");
+})();

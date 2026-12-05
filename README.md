@@ -3,12 +3,12 @@
 Booked-up campground? CampSwoop emails you the moment a site opens for every night of your stay.
 
 Sign up at **[campswoop.com](https://campswoop.com)**: pick a campground and your dates, enter your email,
-then open the confirm link we send and tap Start my alerts. That's the whole sign-up; there are no accounts
-or passwords. From then
-on CampSwoop checks every 5 minutes and emails you a link to each open site whenever one frees up for
-your whole stay. Every email has a link to stop that alert. To see all your alerts at any time, open
-**Your alerts** on the site: it emails you a link that signs you in (still no password), and from there you
-can stop, confirm or restart each one.
+then open the confirm link we send and tap Start my alerts. That's the whole sign-up; no account needed.
+From then on CampSwoop checks every 5 minutes and emails you a link to each open site whenever one frees
+up for your whole stay. Every email has a link to stop that alert and one to see all of yours. To see them
+without an email at hand, make a login: choose **Create a login** on the page your confirm link opens (or
+ask the login page to email you a link), pick a password, and log in to
+**[Your alerts](https://campswoop.com/alerts/)** any time to stop, confirm or restart each one.
 
 ## Booking systems it can watch
 
@@ -26,8 +26,8 @@ Campspot. Booking sites people paste that aren't supported are counted in the `r
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| `docs/` | GitHub Pages, campswoop.com | the site: a Watch tab (sign-up) and a Map tab (globe of every campground CampSwoop can watch, every OpenStreetMap campsite at street level, and where it's night right now); installable on phones and tablets |
-| `worker/` | Cloudflare Workers, api.campswoop.com | takes sign-ups, emails confirm and sign-in links, serves the confirm/stop pages and Your alerts, holds everyone's address in its D1 database, sends all email through Resend |
+| `docs/` | GitHub Pages, campswoop.com | the site: a Watch tab (sign-up) and a Map tab (globe of every campground CampSwoop can watch, every OpenStreetMap campsite at street level, and where it's night right now), plus Your alerts (`alerts/`, the password login); installable on phones and tablets |
+| `worker/` | Cloudflare Workers, api.campswoop.com | takes sign-ups, emails confirm and set-password links, serves the confirm/stop/manage pages and the login API for Your alerts, holds everyone's address in its D1 database, sends all email through Resend |
 | `alerts.py` | GitHub Actions, every 5 minutes | asks the Worker for active watches, checks availability, asks the Worker to email watchers |
 | `tools/build_map_data.py` | run by hand | builds `docs/data/campgrounds.json`, the map's list of watchable campgrounds (Recreation.gov's API plus the four Camis sites, geocoded with Photon and cached in `tools/geocode_cache.json`) |
 | `tools/qa/` | run by hand | headless-browser screenshots and sign-up tests at phone, tablet and desktop sizes (see its README) |
@@ -41,27 +41,35 @@ The site's look: warm black, one ember accent, a serif for headlines (Noto Serif
 and big figures, Chivo Mono for labels, hairline rules. The hero plays a day or night campsite loop
 depending on the visitor's local hour (`docs/assets/hero-day.mp4`, `hero-night.mp4`, from Mixkit's free
 license, re-cut at their native frame rates), and the sign-up section previews the real alert email with a
-short motion-graphics clip (`docs/assets/alert.mp4`). The alert, confirm and sign-in emails and the
-Worker's pages use the same look. Everything respects `prefers-reduced-motion`, and phones get a
+short motion-graphics clip (`docs/assets/alert.mp4`). The alert, confirm and set-password emails and
+the Worker's pages use the same look. Everything respects `prefers-reduced-motion`, and phones get a
 draggable map sheet, safe-area padding for the installed app, and no sticky hover.
 
 Limits: 3 watches per person, 50 active in total, stays up to 14 nights up to about a year ahead,
 10 sign-ups per hour and 30 requests a minute from one internet address, 6 alerts per watch per day, and
-90 emails a day overall (Resend's free plan allows 100), of which at most 60 are confirmation and sign-in
-emails, so a flood of sign-ups can't stop alerts. A sign-in email goes only to an address that has alerts,
-at most once every 10 minutes. Sign-ups that aren't confirmed within 7 days are dropped, watches end
-on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later.
+90 emails a day overall (Resend's free plan allows 100), of which at most 60 are confirmation and
+set-password emails, so a flood of sign-ups can't stop alerts. A set-password email goes only to an address
+that has alerts, at most once every 10 minutes. Ten wrong passwords for one address within 15 minutes pause
+logins to it for 15 minutes; a browser stays logged in for 30 days, and at most 10 at once per address.
+Sign-ups that aren't confirmed within 7 days are dropped, watches end on their check-in date, and stopped or
+ended watches are deleted, email address and all, 30 days later; a login goes with the address's last watch.
 
 Security: the confirm and stop links open a page with a button, so email scanners that open links can't
 confirm or stop anything. The campground name in an email always comes from the booking site, never from
 the sign-up request. The API redirects http to https, and its pages run no scripts (a content security
 policy says so). The map's library loads from a CDN with integrity hashes. A DMARC record tells mail providers to
 junk mail that claims to come from campswoop.com but wasn't sent through CampSwoop's Resend account.
-Signing in to Your alerts takes an emailed link that works once, within an hour, and a button press; the
-browser then keeps a random cookie for 30 days (`__Host-`, HttpOnly, Secure). Only hashes of the link and
-cookie secrets are stored (the `sessions` table), and they're deleted with the address's last watch. Asking
-for a link gets the same answer whether or not the address has alerts, and the sign-in forms only work from
-CampSwoop's own pages.
+Your alerts' password never leaves the browser: it becomes a key (PBKDF2, 600,000 rounds of SHA-256,
+salted with the address), and the Worker keeps only a SHA-256 of that key with a random salt (`accounts`).
+A password can be set only once the address is proven, by Create a login on a page opened from a CampSwoop
+email or by an emailed link that works once, within an hour; the link's secret travels after `#`, so no
+server sees it. Logging in sets a random cookie for 30 days (`__Host-`, HttpOnly, Secure, SameSite=Lax), and a
+new password logs out every other browser. Only hashes of cookies and links are stored (`sessions`), and
+`login_tries` counts wrong passwords by a keyed hash of the address, so it names nobody. The login API takes
+only JSON from campswoop.com (its Origin, with credentialed CORS for that origin alone); a wrong password, an
+unknown address and a request for a link all get the same answers whether or not the address uses CampSwoop.
+The login page has its own content security policy (scripts from the site, data from the API, forms posted
+nowhere) and won't run inside another site's frame.
 
 ## Running it
 

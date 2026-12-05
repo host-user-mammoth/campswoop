@@ -18,6 +18,7 @@
   ],
   "shortcuts": [
     { "name": "Start a watch", "url": "/#configure" },
-    { "name": "Campground map", "url": "/#map" }
+    { "name": "Campground map", "url": "/#map" },
+    { "name": "Your alerts", "url": "/alerts/" }
   ]
 }

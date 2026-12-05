@@ -6,10 +6,11 @@ email, and Google won't verify another account with the owner's phone, so the de
 
 - `docs/` (GitHub Pages) is the site. `index.html` + `assets/site.css`, `app.js` (tabs, hero, sign-up)
   and `map.js` (MapLibre 5.24 globe, loaded on the Map tab from jsDelivr with SRI hashes: a new version
-  needs new hashes). The sign-up posts to the Worker.
-  GitHub Pages lets browsers cache files for 10 minutes, so index.html loads site.css and app.js with a
-  `?v=` tag (map.js takes app.js's): bump it whenever any of the three changes, or visitors get the new
-  page with the old stylesheet.
+  needs new hashes). The sign-up posts to the Worker. `alerts/index.html` + `assets/account.js` is Your
+  alerts, the password login (its own CSP in a meta tag: scripts from the site only, data from the API only).
+  GitHub Pages lets browsers cache files for 10 minutes, so the pages load site.css, app.js and account.js
+  with a `?v=` tag (map.js takes app.js's): bump it in both pages whenever any of them changes, or visitors
+  get the new page with the old stylesheet.
 - Look: warm black `#0b0a09`, ember `#ff4a1c` as the only accent. Noto Serif Display for headlines (title
   case, two lines at most), Archivo for text, buttons and big figures (wide caps), Chivo Mono for short
   labels only; hairline rules, 2 px radii. Keep to this; no extra hues, no rounded cards, no glows.
@@ -24,13 +25,17 @@ email, and Google won't verify another account with the owner's phone, so the de
   overridden under `.mapview` only.
 - `worker/` is a Cloudflare Worker at api.campswoop.com with a D1 database. It holds every email
   address, sends all email through Resend (free plan: 100 a day, so it caps itself at 90, at most 60 of
-  them confirmations and sign-in links), and serves the confirm, stop and manage pages and Your alerts
-  (`/alerts`), which people sign in to with an emailed link: no passwords. Deploy with `npx wrangler deploy`
-  from `worker/`. Security rules to keep: text from a sign-up request never goes into an email (names
-  come from the booking site), confirming, stopping and signing in take a button press (POST), the pages
-  run no scripts (the CSP in `secured()` forbids them), stopped or ended watches are deleted after 30 days,
-  sign-in links and cookies are stored only as hashes, the sign-in forms check `Sec-Fetch-Site`, and
-  asking for a link answers the same whether or not the address has alerts.
+  them confirmations and set-password links), serves the confirm, stop and manage pages, and answers
+  Your alerts' login API (`/account`). Deploy with `npx wrangler deploy` from `worker/`. Security rules to
+  keep: text from a sign-up request never goes into an email (names come from the booking site),
+  confirming, stopping and Create a login take a button press (POST, which checks `Sec-Fetch-Site`), the
+  pages run no scripts (the CSP in `secured()` forbids them), stopped or ended watches are deleted after
+  30 days and logins with the address's last watch, the password never reaches the Worker (the browser
+  sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules out hashing here),
+  cookies and set-password links are stored only as hashes, `/account` takes only JSON from
+  campswoop.com's Origin, and logging in or asking for a link answers the same whether or not the address
+  has alerts. A password is set only after the address is proven: Create a login on a page an email
+  opened, or the set-password email.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.

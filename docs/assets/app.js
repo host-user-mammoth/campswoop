@@ -124,6 +124,11 @@ function updateNav() {
 }
 addEventListener("scroll", updateNav, { passive: true });
 
+// The header's Log in reads "Your alerts" while this browser is logged in (account.js keeps when that ends).
+try {
+  if (Number(localStorage.getItem("campswoop-login")) > Date.now()) document.querySelector(".nav-link span").textContent = "Your alerts";
+} catch { /* storage off */ }
+
 // ---------------------------------------------------------------- Reveal on scroll
 document.documentElement.classList.add("reveal-on"); // sections hide only once something is here to reveal them
 const revealer = new IntersectionObserver(entries => {

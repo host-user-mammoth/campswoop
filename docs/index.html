@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="assets/site.css?v=20261205f">
+<link rel="stylesheet" href="assets/site.css?v=20261205g">
 </head>
 <body data-tab="watch">
 <a class="skip" href="#watch" data-go="booking">Skip to the booking</a>
@@ -41,7 +41,7 @@
     <button class="tab" role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false" tabindex="-1">Map</button>
   </div>
   <div class="nav-right">
-    <a class="nav-link" href="https://api.campswoop.com/alerts">Your alerts</a>
+    <a class="nav-link" href="/alerts/"><svg class="glyph nav-glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.25" r="2.75"/><path d="M2.5 14.25c.7-3.1 2.85-4.75 5.5-4.75s4.8 1.65 5.5 4.75"/></svg><span>Log in</span></a>
     <a class="nav-cta" href="#watch" data-go="booking">Start a watch</a>
   </div>
 </header>
@@ -110,7 +110,7 @@
         <h2 class="steps-label" id="steps-title">How it works</h2>
         <ol class="steps" aria-labelledby="steps-title">
           <li><span class="step-n">01</span><b>Pick a campground and dates</b><span>Search by name, or paste its booking link.</span></li>
-          <li><span class="step-n">02</span><b>Confirm your email</b><span>Tap the link we send. No account, no password.</span></li>
+          <li><span class="step-n">02</span><b>Confirm your email</b><span>Tap the link we send. No account needed.</span></li>
           <li><span class="step-n">03</span><b>We check every 5 minutes</b><span>For one site that's free every night, right up to check-in.</span></li>
           <li><span class="step-n">04</span><b>You book</b><span>The alert links straight to the booking page. Sites go fast.</span></li>
         </ol>
@@ -205,7 +205,7 @@
       </details>
       <details>
         <summary>How do I see or stop my alerts?</summary>
-        <p>Every email has a link to stop that alert and a link to see all of yours. Or open <a class="link" href="https://api.campswoop.com/alerts">Your alerts</a> and we'll email you a link that signs you in. No password needed.</p>
+        <p>Every email has a link to stop that alert and a link to see all of yours. Or make a login: choose Create a login on the page your confirm link opens, then log in to <a class="link" href="/alerts/">Your alerts</a> here any time.</p>
       </details>
       <details>
         <summary>Is my email shared?</summary>
@@ -250,11 +250,11 @@
 <footer class="footer" id="footer">
   <p class="footer-mark" aria-hidden="true">CampSwoop</p>
   <div class="footer-row">
-    <nav aria-label="Footer"><button type="button" class="link" data-go="watch">Watch</button><button type="button" class="link" data-go="map">Map</button><a class="link" href="https://api.campswoop.com/alerts">Your alerts</a><a class="link" href="https://muttandmile.com/?utm_source=campswoop&amp;utm_medium=referral" rel="noopener">Need gear? Mutt &amp; Mile</a></nav>
+    <nav aria-label="Footer"><button type="button" class="link" data-go="watch">Watch</button><button type="button" class="link" data-go="map">Map</button><a class="link" href="/alerts/">Your alerts</a><a class="link" href="https://muttandmile.com/?utm_source=campswoop&amp;utm_medium=referral" rel="noopener">Need gear? Mutt &amp; Mile</a></nav>
     <p>CampSwoop isn't affiliated with Recreation.gov, Parks Canada, BC Parks, Ontario Parks, Washington State Parks, Firefly Reservations or any campground. Availability can change between our check and your booking.</p>
   </div>
 </footer>
 
-<script src="assets/app.js?v=20261205f"></script>
+<script src="assets/app.js?v=20261205g"></script>
 </body>
 </html>

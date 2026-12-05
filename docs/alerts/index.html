@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Scripts only from this site, data only from the API, forms never sent anywhere (account.js sends them). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src https://api.campswoop.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Your alerts · CampSwoop</title>
+<meta name="description" content="Log in to see and manage your CampSwoop campsite alerts.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0a09">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CampSwoop">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
+<link rel="stylesheet" href="/assets/site.css?v=20261205g">
+</head>
+<body class="account-page">
+
+<header class="nav solid" id="nav">
+  <div class="topbar">
+    <a class="topbar-gear" href="https://muttandmile.com/?utm_source=campswoop&amp;utm_medium=referral&amp;utm_content=banner" rel="noopener"><span class="tb-ask">Need gear<span class="tb-trip"> for the trip</span>?</span> <b>Shop Mutt &amp; Mile</b> <span class="tb-arrow" aria-hidden="true">&rarr;</span></a>
+    <p class="topbar-support"><span class="tb-lead">Found your reservation?</span><a class="support-box" href="https://buy.stripe.com/fZu9AV4P8fSobv5bq87Vm00" rel="noopener"><span>Support<span class="tb-name"> CampSwoop</span></span></a></p>
+  </div>
+  <a class="brand" href="/" aria-label="CampSwoop home">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 21.5c6.5-.6 11-3.8 14-9.5 2.4 4.6 6.6 8.4 14 9.5-7.6 2.3-11.8 1.3-14-1.8-3 3.2-7.4 4-14 1.8z"/></svg>
+    <span>CampSwoop</span>
+  </a>
+  <div class="nav-right">
+    <a class="nav-cta" href="/">Start a watch</a>
+  </div>
+</header>
+
+<main class="account" id="main">
+  <!-- Until account.js knows whether this browser is logged in; the words show only if that takes a moment. -->
+  <section id="view-wait" class="account-wait" aria-live="polite">
+    <p>Checking your login…</p>
+  </section>
+
+  <section id="view-login" aria-labelledby="login-title" hidden>
+    <p class="account-kicker">Log in</p>
+    <h1 id="login-title" tabindex="-1">Your Alerts</h1>
+    <p class="account-lead">See and manage every CampSwoop alert on your email address.</p>
+    <div class="result" id="login-note" role="status" hidden></div>
+    <form class="account-form" id="login-form" method="post" novalidate>
+      <label class="field-label" for="login-email">Email</label>
+      <input class="field" id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none"
+             spellcheck="false" placeholder="you@example.com" maxlength="200" required aria-describedby="login-error">
+      <label class="field-label" for="login-password">Password</label>
+      <div class="password">
+        <input class="field" id="login-password" name="password" type="password" autocomplete="current-password" maxlength="200" required
+               aria-describedby="login-error">
+        <button type="button" class="show-password" aria-controls="login-password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="form-error" id="login-error" hidden></p>
+      <button class="btn btn-ember" id="login-button" type="submit">Log in</button>
+    </form>
+    <div class="account-help">
+      <p><b>Forgot your password, or never made one?</b> We'll email the address above a link to set one.
+        Pages you open from CampSwoop emails have a button for it too.</p>
+      <button type="button" class="link" id="link-button">Email me a link</button>
+      <div class="result" id="link-note" role="status" hidden></div>
+    </div>
+  </section>
+
+  <section id="view-setup" aria-labelledby="setup-title" hidden>
+    <p class="account-kicker" id="setup-kicker">Create a login</p>
+    <h1 id="setup-title" tabindex="-1">Choose a Password</h1>
+    <p class="account-lead" id="setup-lead">Then log in here any time to see and manage all your alerts.</p>
+    <form class="account-form" id="setup-form" method="post" novalidate>
+      <label class="field-label" for="setup-email">Email</label>
+      <input class="field" id="setup-email" name="email" type="email" autocomplete="username" readonly>
+      <label class="field-label" for="setup-password">Password</label>
+      <div class="password">
+        <input class="field" id="setup-password" name="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="200"
+               required aria-describedby="setup-hint setup-error">
+        <button type="button" class="show-password" aria-controls="setup-password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="hint" id="setup-hint">At least 8 characters. A few words in a row make a strong one.</p>
+      <p class="form-error" id="setup-error" hidden></p>
+      <button class="btn btn-ember" id="setup-button" type="submit">Save password</button>
+    </form>
+  </section>
+
+  <section id="view-list" aria-labelledby="list-title" hidden>
+    <p class="account-kicker">Logged in</p>
+    <h1 id="list-title" tabindex="-1">Your Alerts</h1>
+    <p class="account-lead">For <b id="list-email"></b></p>
+    <div class="result" id="list-note" role="status" hidden></div>
+    <ul class="alert-list" id="alert-list" aria-labelledby="list-title"></ul>
+    <p class="account-empty" id="alert-empty" hidden>No alerts on this address right now.</p>
+    <div class="account-actions">
+      <a class="btn btn-ember" href="/">Start a watch</a>
+      <button type="button" class="link" id="logout-button">Log out</button>
+    </div>
+  </section>
+
+  <noscript><p class="account-lead">Your alerts needs JavaScript. Every CampSwoop alert email also has a link to all your alerts.</p></noscript>
+</main>
+
+<footer class="footer account-footer">
+  <div class="footer-row">
+    <nav aria-label="Footer"><a class="link" href="/">Watch</a><a class="link" href="/#map">Map</a><a class="link" href="https://muttandmile.com/?utm_source=campswoop&amp;utm_medium=referral" rel="noopener">Need gear? Mutt &amp; Mile</a></nav>
+    <p>CampSwoop isn't affiliated with Recreation.gov, Parks Canada, BC Parks, Ontario Parks, Washington State Parks, Firefly Reservations or any campground.</p>
+  </div>
+</footer>
+
+<script src="/assets/account.js?v=20261205g"></script>
+</body>
+</html>
