@@ -52,7 +52,8 @@ on their check-in date, and stopped or ended watches are deleted, email address 
 Security: the confirm and stop links open a page with a button, so email scanners that open links can't
 confirm or stop anything. The campground name in an email always comes from the booking site, never from
 the sign-up request. The API redirects http to https, and its pages run no scripts (a content security
-policy says so). The map's library loads from a CDN with integrity hashes.
+policy says so). The map's library loads from a CDN with integrity hashes. A DMARC record tells mail providers to
+junk mail that claims to come from campswoop.com but wasn't sent through CampSwoop's Resend account.
 
 ## Running it
 
@@ -80,7 +81,8 @@ npx wrangler d1 execute campswoop --remote --command "SELECT * FROM requested_si
 2. **Worker:** from `worker/`: `npm install`, `npx wrangler login`, `npx wrangler d1 create campswoop` (put the id
    in `wrangler.toml`), `npx wrangler d1 execute campswoop --remote --file schema.sql`, `npx wrangler deploy`.
 3. **Email:** in Resend (free; log in with GitHub), add and verify the domain campswoop.com and create a
-   sending key; then `npx wrangler secret put RESEND_API_KEY` from `worker/`.
+   sending key; then `npx wrangler secret put RESEND_API_KEY` from `worker/`. In Cloudflare DNS, add a TXT record
+   `_dmarc` with `v=DMARC1; p=quarantine; adkim=r; aspf=r` (no report address: nothing may use a personal mailbox).
 4. **Checker:** make a long random token and store it twice: `npx wrangler secret put API_TOKEN` (Worker) and
    `gh secret set CAMPSWOOP_API_TOKEN -R host-user-mammoth/campswoop` (GitHub). Then
    `gh workflow run check.yml -R host-user-mammoth/campswoop`.
