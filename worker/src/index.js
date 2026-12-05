@@ -213,6 +213,7 @@ async function confirm(url, env) {
     <p class="lead">We'll email you the moment one site is free for every night of your stay.</p>
     ${facts(watch)}
     <p class="note">If a site is open right now, you'll hear from us within about 5 minutes. Sites go fast, so keep an eye on your email.</p>
+    ${inboxTip(env)}
     <div class="actions">${pageButton(env.SITE, "Watch another campground")}${pageLink(manageLink(watch), "Manage your alerts")}</div>`,
     { kicker: "Alert confirmed" });
 }
@@ -337,6 +338,7 @@ function confirmationEmail(env, watch) {
     "Tap this link to confirm and start your alerts:", url, "",
     `Campground: ${name}`, `Stay: ${stay}`, `Camping in: ${rig(watch)}`, "",
     "Once you confirm, CampSwoop checks every 5 minutes and emails you as soon as a site is free for every night of your stay.", "",
+    "Found this in Promotions or Spam? Move it to your inbox (Primary, in Gmail) so your alerts land there too.", "",
     "Didn't sign up? Ignore this email and you won't hear from us again.", "", "CampSwoop · campswoop.com",
   ].join("\n");
   const html = emailHtml([
@@ -345,6 +347,7 @@ function confirmationEmail(env, watch) {
     button(url, "Confirm my alert"),
     rule(),
     para("Once you confirm, CampSwoop checks every 5 minutes and emails you the moment one site is free for every night of your stay.", "font-size:16px"),
+    para(`<strong style="color:#f4efe6">Found this in Promotions or Spam?</strong> Move it to your inbox (Primary, in Gmail) so your alerts land there too.`, "font-size:16px"),
   ], { kicker: "Confirm your alert", preheader: `Tap to confirm your alert for ${name}, ${shortDates(watch)}.` }) +
     emailFooter(`Didn't sign up? Ignore this email and you won't hear from us again.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
   return { subject, text, html };
@@ -465,6 +468,9 @@ function page(env, title, body, { kicker = "", status = 200 } = {}) {
   p { margin: 0 0 16px; color: var(--ink-2); text-wrap: pretty; }
   .lead { margin-bottom: 26px; font-size: 18px; line-height: 1.5; }
   .note { margin-bottom: 26px; font-size: 15px; color: var(--ink-3); }
+  .tip { margin: 0 0 26px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .tip .tip-label { margin: 0 0 6px; font: 400 11px/1.5 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ember-hi); }
+  .tip .tip-text { margin: 0; font-size: 15px; line-height: 1.55; }
   .facts { margin: 0 0 24px; border-top: 1px solid var(--line); }
   .facts div { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 13px 0; border-bottom: 1px solid var(--line); }
   .facts dt { font: 400 11px/1.5 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
@@ -526,6 +532,13 @@ function facts(watch) {
 function stopForm(watch, label, className = "btn") {
   return `<form method="post" action="/stop"><input type="hidden" name="w" value="${esc(watch.id)}">` +
          `<input type="hidden" name="t" value="${esc(watch.token)}"><button class="${className}" type="submit">${esc(label)}</button></form>`;
+}
+
+// Gmail often files CampSwoop's email under Promotions, where an alert can sit unseen until the site is gone.
+function inboxTip(env) {
+  const sender = /<([^>]+)>/.exec(env.FROM || "")?.[1] || "alerts@campswoop.com";
+  return `<div class="tip"><p class="tip-label">Check Promotions</p><p class="tip-text">Gmail often files CampSwoop under ` +
+    `Promotions or in Spam. Move our confirmation email to your inbox (Primary, in Gmail) so alerts from ${esc(sender)} land there too.</p></div>`;
 }
 
 const pageButton = (href, label) => `<a class="btn" href="${esc(href)}">${esc(label)}</a>`;

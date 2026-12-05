@@ -352,6 +352,8 @@ body[data-tab="map"] .nav-cta { visibility: hidden; }
 .result.ok::before { content: "✓"; color: var(--ember-hi); font-weight: 700; margin-right: 8px; }
 .result.error { border-color: rgba(255, 74, 28, 0.6); background: var(--ember-soft); color: var(--ink); }
 .result .link { margin-left: 4px; }
+.result-tip { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.result-tip b { color: var(--ink); font-weight: 600; }
 
 /* How it works: four numbered steps in a row under the booking. */
 .steps-wrap { max-width: 1200px; margin-top: clamp(32px, 5vh, 56px); }

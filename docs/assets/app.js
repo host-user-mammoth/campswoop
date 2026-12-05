@@ -462,12 +462,17 @@ $("watch").addEventListener("submit", async event => {
   const box = $("result");
   box.className = `result ${result.ok ? "ok" : "error"}`;
   box.hidden = false;
-  box.textContent = result.ok ? `${result.message} Not there? Check your spam or promotions folder.` : result.error;
+  box.textContent = result.ok ? result.message : result.error;
   if (result.ok) {
     // Going with friends: a link with everything but the email filled in.
     const share = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: "Share these dates" });
     share.addEventListener("click", () => shareDates(share));
     box.append(" ", share);
+    // Gmail often files CampSwoop's email under Promotions, alerts included; say so where people wait for it.
+    const tip = Object.assign(document.createElement("p"), { className: "result-tip" });
+    tip.append(Object.assign(document.createElement("b"), { textContent: "Not in your inbox?" }),
+      " Gmail often puts CampSwoop under Promotions, so look there and in Spam. Move it to your inbox and your alerts will land there too.");
+    box.append(tip);
   }
 });
 
