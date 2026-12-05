@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="/assets/site.css?v=20261205i">
+<link rel="stylesheet" href="/assets/site.css?v=20261205j">
 </head>
 <body class="account-page">
 
@@ -33,10 +33,10 @@
     <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 21.5c6.5-.6 11-3.8 14-9.5 2.4 4.6 6.6 8.4 14 9.5-7.6 2.3-11.8 1.3-14-1.8-3 3.2-7.4 4-14 1.8z"/></svg>
     <span>CampSwoop</span>
   </a>
-  <!-- account.js shows Log in, or Log out once logged in; neither until it knows which. -->
+  <!-- account.js shows Log in, or the Profile box once logged in; neither until it knows which. -->
   <div class="nav-right">
     <a class="nav-box" id="nav-login" href="/alerts/" hidden>Log in</a>
-    <button type="button" class="nav-box" id="nav-logout" hidden>Log out</button>
+    <a class="nav-box is-profile" id="nav-profile" href="/alerts/" hidden><svg class="glyph nav-glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.25" r="2.75"/><path d="M2.5 14.25c.7-3.1 2.85-4.75 5.5-4.75s4.8 1.65 5.5 4.75"/></svg><span>Profile</span></a>
   </div>
 </header>
 
@@ -66,12 +66,48 @@
       <p class="form-error" id="login-error" hidden></p>
       <button class="btn btn-ember" id="login-button" type="submit">Log in</button>
     </form>
-    <!-- CampSwoop emails only confirm links and alerts, so a password comes from those: never from an email of its own. -->
+    <p class="account-switch">No account? <a class="link" href="#signup" id="signup-link">Sign Up</a></p>
+    <!-- CampSwoop emails only confirm links and alerts, so a forgotten password is set again from those pages. -->
     <div class="account-help">
-      <p><b>No password yet?</b> Add one under Login when you start a watch: confirming that alert turns it on.
-        Already have alerts? The link in any CampSwoop email opens a page with Create a login.</p>
-      <a class="link" href="/#password">Start a watch with a password</a>
       <p><b>Forgot your password?</b> The link in any CampSwoop email opens a page with Set a new password.</p>
+    </div>
+  </section>
+
+  <!-- No email is sent for this: the password waits until a page opened from a CampSwoop email, in this browser, turns it on. -->
+  <section id="view-signup" aria-labelledby="signup-title" hidden>
+    <p class="account-kicker">Your alerts</p>
+    <h1 id="signup-title" tabindex="-1">Sign Up</h1>
+    <p class="account-lead">Make a login to see and manage all your CampSwoop alerts here.</p>
+    <form class="account-form" id="signup-form" method="post" novalidate>
+      <label class="field-label" for="signup-email">Email</label>
+      <input class="field" id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none"
+             spellcheck="false" placeholder="you@example.com" maxlength="200" required aria-describedby="signup-error">
+      <label class="field-label" for="signup-password">Password</label>
+      <div class="password">
+        <input class="field" id="signup-password" name="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="200"
+               required aria-describedby="signup-hint signup-error">
+        <button type="button" class="show-password" aria-controls="signup-password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="hint" id="signup-hint">At least 8 characters. A few words in a row make a strong one.</p>
+      <p class="form-error" id="signup-error" hidden></p>
+      <button class="btn btn-ember" id="signup-button" type="submit">Sign up</button>
+    </form>
+    <p class="account-switch">Have a login? <a class="link" href="/alerts/" id="login-link">Log in</a></p>
+  </section>
+
+  <section id="view-signed-up" aria-labelledby="signed-up-title" hidden>
+    <p class="account-kicker">Signed up</p>
+    <h1 id="signed-up-title" tabindex="-1">One More Tap</h1>
+    <p class="account-lead">CampSwoop doesn't send sign-up emails. The login for <b id="signed-up-email"></b> turns on from an email
+      you get anyway, opened in this browser:</p>
+    <ul class="account-steps">
+      <li><b>Have alerts?</b> Tap Confirm my alert in a confirm email, or All your alerts in an alert, then Turn on my login.</li>
+      <li><b>No alerts yet?</b> Start a watch, then tap Confirm my alert in its email and Start my alerts.</li>
+    </ul>
+    <p class="account-aside">Opening the email on another device? The page it opens lets you choose your password there instead.</p>
+    <div class="account-actions">
+      <a class="btn btn-ember" href="/">Start a watch</a>
+      <a class="link" href="/alerts/" id="signed-up-back">Back to log in</a>
     </div>
   </section>
 
@@ -95,7 +131,7 @@
   </section>
 
   <section id="view-list" aria-labelledby="list-title" hidden>
-    <p class="account-kicker">Logged in</p>
+    <p class="account-kicker">Profile</p>
     <h1 id="list-title" tabindex="-1">Your Alerts</h1>
     <p class="account-lead">For <b id="list-email"></b></p>
     <div class="result" id="list-note" role="status" hidden></div>
@@ -104,11 +140,12 @@
     <div class="account-actions">
       <a class="btn btn-ember" href="/">Start a watch</a>
       <button type="button" class="link" id="change-link">Change password</button>
+      <button type="button" class="link" id="logout">Log out</button>
     </div>
   </section>
 
   <section id="view-change" aria-labelledby="change-title" hidden>
-    <p class="account-kicker">Your login</p>
+    <p class="account-kicker">Profile</p>
     <h1 id="change-title" tabindex="-1">Change Password</h1>
     <p class="account-lead">Any other device logged in with the old one will be logged out.</p>
     <form class="account-form" id="change-form" method="post" novalidate>
@@ -145,6 +182,6 @@
   </div>
 </footer>
 
-<script src="/assets/account.js?v=20261205i"></script>
+<script src="/assets/account.js?v=20261205j"></script>
 </body>
 </html>

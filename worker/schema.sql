@@ -60,7 +60,13 @@ CREATE TABLE IF NOT EXISTS requested_sites (
   count INTEGER NOT NULL
 );
 
--- A password chosen on campswoop.com with a sign-up, kept as a salted SHA-256 of the browser's key until that watch is
--- confirmed from its email: then it becomes the address's login, unless the address has one (a sign-up never replaces
--- a password). Dropped once the watch isn't waiting to be confirmed.
-CREATE TABLE IF NOT EXISTS pending_logins (watch TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL);
+-- Sign Up on campswoop.com: the password, as a salted SHA-256 of the browser's key, waiting for a page opened from a
+-- CampSwoop email in the same browser to turn it on (browser: a SHA-256 of that browser's sign-up cookie). One per
+-- address, the newest; dropped after 7 days.
+CREATE TABLE IF NOT EXISTS signups (
+  email TEXT PRIMARY KEY,
+  salt TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  browser TEXT NOT NULL,
+  created TEXT NOT NULL
+);

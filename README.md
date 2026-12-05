@@ -5,11 +5,12 @@ Booked-up campground? CampSwoop emails you the moment a site opens for every nig
 Sign up at **[campswoop.com](https://campswoop.com)**: pick a campground and your dates, enter your email,
 then open the confirm link we send and tap Start my alerts. That's the whole sign-up; no account needed.
 From then on CampSwoop checks every 5 minutes and emails you a link to each open site whenever one frees
-up for your whole stay. Every email has a link to stop that alert and one to see all of yours. To manage
-them on the site, add a password under **Login** when you start a watch: confirming that watch turns the
-login on, and you can log in to **[Your alerts](https://campswoop.com/alerts/)** any time to stop, confirm or
-restart each one, or change the password. Alerts made without one get a login from **Create a login** on the
-page any CampSwoop email's link opens, which is also where **Set a new password** is if you forget it.
+up for your whole stay. Every alert has a link to stop it and one to see all of yours. To manage them on the
+site, **Log in** to **[Your alerts](https://campswoop.com/alerts/)** (the header's box, which becomes
+**Profile** once you're logged in) and stop, confirm or restart each one, or change the password. No login
+yet? **Sign Up** right under the login form, then open the link in a CampSwoop email for that address in the
+same browser (Confirm my alert, or All your alerts in an alert) and tap Start my alerts or Turn on my login.
+The page any CampSwoop email opens also has **Create a login**, or **Set a new password** if you forget it.
 CampSwoop only ever emails you two things: the link to confirm an alert, and the alert itself.
 
 ## Booking systems it can watch
@@ -53,8 +54,9 @@ Limits: 3 watches per person, 50 active in total, stays up to 14 nights up to ab
 flood of sign-ups can't stop alerts. Ten wrong passwords for one address within 15 minutes, whether logging
 in or changing it, pause that login for 15 minutes; a browser stays logged in for 30 days, and at most 10 at
 once per address.
-Sign-ups that aren't confirmed within 7 days are dropped, watches end on their check-in date, and stopped or
-ended watches are deleted, email address and all, 30 days later; a login goes with the address's last watch.
+Sign-ups that aren't confirmed within 7 days are dropped (watches and Sign Up on the site alike), watches end
+on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later; a
+login goes with the address's last watch.
 
 Security: the confirm and stop links open a page with a button, so email scanners that open links can't
 confirm or stop anything. The campground name in an email always comes from the booking site, never from
@@ -63,18 +65,21 @@ policy says so). The map's library loads from a CDN with integrity hashes. A DMA
 junk mail that claims to come from campswoop.com but wasn't sent through CampSwoop's Resend account.
 Your alerts' password never leaves the browser: it becomes a key (PBKDF2, 600,000 rounds of SHA-256,
 salted with the address), and the Worker keeps only a SHA-256 of that key with a random salt (`accounts`).
-A password counts only once the address is proven. One chosen with a sign-up waits, as the same kind of
-hash, until that watch is confirmed from its email (`pending_logins`). Only the sign-up that starts a watch
-can choose one: the same sign-up sent again can't add or change it, so nobody can slip a password onto a
-watch its owner is about to confirm. It never replaces a password the address already has, and the confirm
-page says when tapping will turn a login on (and to close the page if you didn't start the watch). The other
-way in is Create a login (or Set a new password) on a page opened from a CampSwoop email: it leads to the
-login page with a link that works once, within an hour, whose secret travels after `#`, so no server sees
-it. Changing the password on the site takes the current one. Logging in sets a random cookie for 30 days
+A password counts only once the address is proven, and CampSwoop sends no email of its own for that. Sign Up
+keeps the password waiting, as the same kind of hash, for 7 days (`signups`, one per address, the newest),
+and gives the browser a random cookie whose hash is stored with it. Only a page opened from a CampSwoop
+email for that address (proving the inbox), in that browser (proving the sign-up), turns it on: Start my
+alerts on a confirm page, or Turn on my login under any email's page, each a button press on that page.
+So a stranger who signs up with someone else's address gets nothing: the owner's taps never turn on a
+sign-up made in another browser. Turning one on replaces an older password for the address and logs out
+every other browser; until then, logging in with it says the login isn't on yet. The other way in is Create
+a login (or Set a new password) on a page opened from a CampSwoop email: it leads to the login page with a
+link that works once, within an hour, whose secret travels after `#`, so no server sees it. Changing the
+password on the site takes the current one. Logging in sets a random cookie for 30 days
 (`__Host-`, HttpOnly, Secure, SameSite=Lax), and a new password logs out every other browser. Only hashes of
 cookies and links are stored (`sessions`), and `login_tries` counts wrong passwords by a keyed hash of the
 address, so it names nobody. The login API takes only JSON from campswoop.com (its Origin, with credentialed
-CORS for that origin alone); a wrong password, an unknown address and a sign-up with a password all get the
+CORS for that origin alone); logging in with a wrong password or an unknown address, and Sign Up, get the
 same answers whether or not the address uses CampSwoop or has a login.
 The login page has its own content security policy (scripts from the site, data from the API, forms posted
 nowhere) and won't run inside another site's frame.

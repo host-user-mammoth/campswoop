@@ -206,8 +206,7 @@ button, .btn, .nav-box, .chips label, .toggle, summary {
   position: absolute; top: 3px; bottom: 3px; left: 0; width: 1px; background: var(--ink);
   transform-origin: 0 0; transform: scaleX(0); transition: transform 0.3s var(--ease-in-out);
 }
-/* The one box on the right of the bar: Log in (Your alerts once this browser is logged in), or on Your alerts itself
-   Log in and Log out. */
+/* The one box on the right of the bar: Log in, which becomes the Profile box once this browser is logged in. */
 .nav-right { display: flex; align-items: center; gap: 22px; }
 .nav-box {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px;
@@ -217,8 +216,10 @@ button, .btn, .nav-box, .chips label, .toggle, summary {
 }
 .nav-box:active { color: var(--ember-hi); transform: scale(0.97); }
 /* On the main page, below 761 px it becomes a person glyph in a square like the Watch/Map switch, its words kept for
-   screen readers. */
+   screen readers. The Profile box shows the glyph at every size, filled in: someone is logged in. */
 .nav-glyph { display: none; }
+.nav-box.is-profile { gap: 10px; }
+.nav-box.is-profile .nav-glyph { display: block; fill: currentColor; }
 @media (max-width: 760px) {
   .nav-link { width: 40px; height: 40px; min-height: 40px; padding: 0; border-color: var(--line-strong); background: rgba(11, 10, 9, 0.6); }
   .nav-link .nav-glyph { display: block; width: 18px; height: 18px; }
@@ -349,8 +350,6 @@ button, .btn, .nav-box, .chips label, .toggle, summary {
 .chips label:has(input:checked) { border-color: var(--ember); background: var(--ember-soft); color: var(--ink); }
 .chips label:has(input:focus-visible) { outline: 2px solid var(--ember); outline-offset: 3px; }
 .length { margin-top: 14px; max-width: 180px; }
-.login-body .password { max-width: 340px; }
-.login-body .hint { max-width: 52ch; }
 .result { margin-top: 12px; padding: 14px 16px; font-size: 15px; border: 1px solid var(--line-strong); background: var(--surface); animation: settle 0.24s var(--ease-out) both; }
 /* Success is calm and neutral; ember borders mean something needs fixing. */
 .result.ok { border-color: var(--edge); background: var(--surface-2); color: var(--ink); }
@@ -523,8 +522,14 @@ body[data-tab="map"] .footer { display: none; }
 .link[aria-busy="true"]:disabled { opacity: 0.6; cursor: progress; }
 .account-help { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--line); max-width: 54ch; font-size: 15px; line-height: 1.55; color: var(--ink-2); }
 .account-help b { color: var(--ink); font-weight: 600; }
-.account-help .link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 2px; font-size: 15px; }
-.account-help .link + p { margin-top: 12px; }
+/* Under Log in, "No account? Sign Up"; under Sign up, the way back. */
+.account-switch { margin: 18px 0 0; font-size: 15px; color: var(--ink-2); }
+.account-switch .link { display: inline-flex; align-items: center; min-height: 44px; margin-left: 4px; font-size: 15px; }
+/* After signing up: the two ways an email turns the login on. */
+.account-steps { margin: 0 0 30px; padding: 0; list-style: none; border-top: 1px solid var(--line); max-width: 54ch; }
+.account-steps li { padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.55; color: var(--ink-2); }
+.account-steps b { color: var(--ink); font-weight: 600; }
+.account-aside { margin: 0 0 30px; max-width: 54ch; font-size: 14px; line-height: 1.55; color: var(--ink-3); }
 .account-form .account-actions { margin-top: 4px; }
 .alert-list { list-style: none; margin: 0 0 34px; padding: 0; border-top: 1px solid var(--line); }
 .alert-list li {

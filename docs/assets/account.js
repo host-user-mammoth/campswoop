@@ -1,13 +1,14 @@
-/* CampSwoop: Your alerts (campswoop.com/alerts/). Logs in to api.campswoop.com with an email and a password, then
-   lists every alert on the address with buttons to stop, confirm or restart each, and changes the password. The
-   password never leaves this page: it becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address),
-   and only the key is sent; app.js makes the same key for a password chosen with a sign-up. A link to set a
-   password arrives as #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of
-   the address bar straight away. */
+/* CampSwoop: Your alerts (campswoop.com/alerts/), the profile. Logs in to api.campswoop.com with an email and a
+   password, then lists every alert on the address with buttons to stop, confirm or restart each, and changes the
+   password. Sign Up keeps a password waiting until a page opened from a CampSwoop email, in this browser, turns it on
+   (CampSwoop sends no email of its own for it). The password never leaves this page: it becomes a key (PBKDF2,
+   600,000 rounds of SHA-256, salted with the address), and only the key is sent. A link to set a password arrives as
+   #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of the address bar
+   straight away. */
 "use strict";
 
 const API = "https://api.campswoop.com";
-const HINT = "campswoop-login"; // when this browser's login ends; app.js then calls the header link "Your alerts"
+const HINT = "campswoop-login"; // when this browser's login ends; till then app.js shows the header's Profile box
 const ROUNDS = 600000; // never change: every saved password's key depends on it, as on the address and NFKC below
 const MIN_PASSWORD = 8;
 const LABELS = { confirm: "Confirm", stop: "Stop", restart: "Restart" };
@@ -47,12 +48,14 @@ async function passwordKey(email, password) {
 }
 
 // ---------------------------------------------------------------- Views
-// The header's box says Log out while logged in (the list, Change password) and Log in otherwise.
+// The header's box is the Profile box while logged in (the list, Change password) and Log in otherwise.
 function show(view, { focus = false } = {}) {
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== view;
   const inside = view === "view-list" || view === "view-change";
-  $("nav-logout").hidden = !inside;
+  $("nav-profile").hidden = !inside;
   $("nav-login").hidden = inside || view === "view-wait";
+  if (view === "view-list") $("nav-profile").setAttribute("aria-current", "page");
+  else $("nav-profile").removeAttribute("aria-current");
   if (focus) $(view).querySelector("h1").focus();
 }
 
@@ -137,7 +140,7 @@ function element(tag, text, className) {
   return node;
 }
 
-// The site's header says "Your alerts" rather than "Log in" until this login ends (app.js).
+// The site's header shows the Profile box rather than Log in until this login ends (app.js).
 function remember(expires) { try { localStorage.setItem(HINT, String(Date.parse(expires) || 0)); } catch { /* storage off */ } }
 function forget() { try { localStorage.removeItem(HINT); } catch { /* storage off */ } }
 
@@ -160,13 +163,57 @@ $("login-form").addEventListener("submit", async event => {
   loggedIn(data, { focus: true });
 });
 
-// Log in in the header, on this page: the form, rather than loading the page again (a new tab still opens one).
-$("nav-login").addEventListener("click", event => {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+// Links that switch views on this page rather than loading it again (a new tab still opens one).
+const plainClick = event => event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+function onPlainClick(id, handler) {
+  $(id).addEventListener("click", event => {
+    if (!plainClick(event)) return;
+    event.preventDefault();
+    clearErrors();
+    handler();
+  });
+}
+
+// Log in in the header, and the links back to the form under Sign Up.
+for (const id of ["nav-login", "login-link", "signed-up-back"]) {
+  onPlainClick(id, () => {
+    showLogin();
+    if (!finePointer) $("login-email").focus();
+  });
+}
+
+// The Profile box, on this page: the list, from Change password too.
+onPlainClick("nav-profile", () => show("view-list", { focus: true }));
+
+// ---------------------------------------------------------------- Signing up
+// Nothing is emailed: the password waits until a page opened from a CampSwoop email, in this browser, turns it on.
+function showSignup() {
+  note("login-note");
+  const typed = $("login-email").value.trim();
+  if (typed && !$("signup-email").value) $("signup-email").value = typed;
+  show("view-signup", { focus: !finePointer });
+  if (finePointer) ($("signup-email").value ? $("signup-password") : $("signup-email")).focus();
+}
+
+onPlainClick("signup-link", showSignup);
+
+$("signup-form").addEventListener("submit", async event => {
   event.preventDefault();
+  const emailField = $("signup-email"), field = $("signup-password"), button = $("signup-button");
+  if (button.disabled) return;
   clearErrors();
-  showLogin();
-  if (!finePointer) $("login-email").focus();
+  const email = emailField.value.trim().toLowerCase();
+  if (!validEmail(email)) return fieldError("signup-error", "Enter your email address.", emailField);
+  if ([...field.value].length < MIN_PASSWORD) return fieldError("signup-error", `Use at least ${MIN_PASSWORD} characters.`, field);
+  hidePassword(field);
+  busy(button, "Signing up…");
+  const data = await withKey(email, field.value, key => call("/account/signup", { email, key }));
+  idle(button);
+  if (!data.ok) return fieldError("signup-error", data.error, /email/i.test(data.error) ? emailField : field);
+  field.value = "";
+  $("signed-up-email").textContent = data.email;
+  $("login-email").value = data.email;
+  show("view-signed-up", { focus: true });
 });
 
 // ---------------------------------------------------------------- Setting a password
@@ -272,16 +319,13 @@ $("alert-list").addEventListener("click", async event => {
   ($("alert-list").querySelector(`button[data-id="${CSS.escape(id)}"]`) || $("list-title")).focus();
 });
 
-$("nav-logout").addEventListener("click", async () => {
-  const button = $("nav-logout");
+$("logout").addEventListener("click", async () => {
+  const button = $("logout");
   if (button.disabled) return;
   busy(button, "Logging out…");
   const data = await call("/account/logout", {});
   idle(button);
-  if (data.error) {
-    show("view-list");
-    return note("list-note", data.error, "error");
-  }
+  if (data.error) return note("list-note", data.error, "error");
   forget();
   $("login-password").value = "";
   showLogin("You're logged out on this device.");
@@ -308,16 +352,18 @@ for (const field of document.querySelectorAll(".account-form .field")) {
 }
 
 // ---------------------------------------------------------------- Start
-// The link's secret comes out of the address bar (and so out of history) before anything else happens.
-function setupFromHash() {
-  const match = /^#setup=([\w-]{20,64})$/.exec(location.hash);
-  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  return match ? match[1] : "";
+// The link's secret comes out of the address bar (and so out of history) before anything else happens. #signup (the
+// main page's Sign Up link) asks for that form.
+function fromHash() {
+  const hash = location.hash;
+  if (hash) history.replaceState(null, "", location.pathname + location.search);
+  return { secret: (/^#setup=([\w-]{20,64})$/.exec(hash) || [])[1] || "", signup: hash === "#signup" };
 }
 
 addEventListener("hashchange", () => {
-  const secret = setupFromHash();
+  const { secret, signup } = fromHash();
   if (secret) openSetup(secret);
+  else if (signup && !$("view-login").hidden) showSignup();
 });
 
 (async function start() {
@@ -326,10 +372,11 @@ addEventListener("hashchange", () => {
     $("main").replaceChildren(Object.assign(element("a", "Open Your alerts on campswoop.com", "link"), { href: location.href, target: "_top" }));
     return;
   }
-  const secret = setupFromHash();
+  const { secret, signup } = fromHash();
   if (secret) return openSetup(secret);
   const data = await call("/account");
   if (data.alerts) return loggedIn(data);
   forget();
+  if (signup && !data.error) return showSignup();
   showLogin(data.error, "error");
 })();

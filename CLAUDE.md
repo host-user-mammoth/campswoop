@@ -6,10 +6,12 @@ email, and Google won't verify another account with the owner's phone, so the de
 
 - `docs/` (GitHub Pages) is the site. `index.html` + `assets/site.css`, `app.js` (tabs, hero, sign-up)
   and `map.js` (MapLibre 5.24 globe, loaded on the Map tab from jsDelivr with SRI hashes: a new version
-  needs new hashes). The sign-up posts to the Worker, with an optional password (the Login drop-down) sent
-  as a key. `alerts/index.html` + `assets/account.js` is Your alerts, the password login (its own CSP in a
-  meta tag: scripts from the site only, data from the API only). The password-to-key derivation is in both
-  app.js and account.js and must stay identical, or a sign-up's password won't log in.
+  needs new hashes). The watch sign-up posts to the Worker and asks for no password. The header's Log in
+  box becomes the Profile box while this browser is logged in (`campswoop-login` in localStorage, the
+  login's end, kept by account.js). `alerts/index.html` + `assets/account.js` is Your alerts, the profile:
+  Log in with "No account? Sign Up" just under it, the list, Change password and Log out (its own CSP in a
+  meta tag: scripts from the site only, data from the API only). Only account.js turns a password into a
+  key (PBKDF2, 600,000 rounds, salted with the address); never change it, or saved passwords stop working.
   GitHub Pages lets browsers cache files for 10 minutes, so the pages load site.css, app.js and account.js
   with a `?v=` tag (map.js takes app.js's): bump it in both pages whenever any of them changes, or visitors
   get the new page with the old stylesheet.
@@ -31,17 +33,19 @@ email, and Google won't verify another account with the owner's phone, so the de
   (`/account`). Deploy with `npx wrangler deploy` from `worker/`. CampSwoop sends two kinds of email only,
   the confirm link and the alert (the owner's rule): everything else, logins and passwords included, happens
   on the website. Security rules to keep: text from a sign-up request never goes into an email (names come
-  from the booking site), confirming, stopping and Create a login take a button press (POST, which checks
-  `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()` forbids them), stopped or ended
-  watches are deleted after 30 days and logins with the address's last watch, the password never reaches
-  the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
+  from the booking site), confirming, stopping and Create a login take a button press (POST; Create a login
+  and turning on a sign-up also check `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()`
+  forbids them), stopped or ended watches are deleted after 30 days and logins with the address's last
+  watch, the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
   out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
-  campswoop.com's Origin, and logging in or signing up with a password answers the same whether or not the
-  address has alerts or a login. A password is set only after the address is proven: one chosen with a
-  sign-up waits in `pending_logins` until that watch is confirmed from its email, only the sign-up that
-  creates the watch can choose it (a repeat can't add or change it; anyone can send one), and it never
-  replaces an existing password; otherwise Create a login (or Set a new password) on a page an email
-  opened. Changing it on the site takes the current one.
+  campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
+  alerts or a login. A password is set only after the address is proven, with no email of its own: Sign Up
+  waits in `signups` (one per address, the newest, 7 days) beside a hash of an HttpOnly cookie it gives that
+  browser, and only a page opened from a CampSwoop email for the address, in that same browser, turns it on
+  (Start my alerts on a confirm page, or Turn on my login under any email's page). Anyone can sign up with
+  any address, so the cookie is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise
+  Create a login (or Set a new password) on a page an email opened. Changing it on the site takes the
+  current one.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.

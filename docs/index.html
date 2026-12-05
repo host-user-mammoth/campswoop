@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="assets/site.css?v=20261205i">
+<link rel="stylesheet" href="assets/site.css?v=20261205j">
 </head>
 <body data-tab="watch">
 <a class="skip" href="#watch" data-go="booking">Skip to the booking</a>
@@ -93,19 +93,6 @@
               <input class="field" type="number" id="length" min="8" max="60" inputmode="numeric" placeholder="25">
             </div>
             <p class="hint" id="camping-note" hidden>This booking site doesn't say which sites fit a tent or RV, so you'll hear about any open site.</p>
-          </div>
-        </details>
-        <!-- A password for Your alerts, sent with the sign-up as a key (never itself); confirming the alert turns it on. -->
-        <details class="options" id="login-options">
-          <summary>Login <b id="sum-login">Optional</b></summary>
-          <div class="options-body login-body">
-            <label for="password" class="field-label">Password</label>
-            <div class="password">
-              <input class="field" type="password" id="password" form="watch" autocomplete="new-password" minlength="8" maxlength="200"
-                     enterkeyhint="send" aria-describedby="password-hint">
-              <button type="button" class="show-password" aria-controls="password" aria-label="Show password" aria-pressed="false">Show</button>
-            </div>
-            <p class="hint" id="password-hint">To log in here and manage all your alerts. It turns on when you confirm this alert from its email. At least 8 characters.</p>
           </div>
         </details>
         <p class="hint" id="nights">One site must be free for every night. Stays up to 14 nights.</p>
@@ -217,7 +204,7 @@
       </details>
       <details>
         <summary>How do I see or stop my alerts?</summary>
-        <p>Log in to <a class="link" href="/alerts/">Your alerts</a> here to see, stop and restart them all. To make a login, open Login under the booking and add a password when you start a watch; confirming that alert from its email turns it on. Every email also has a link to stop that alert and a link to see all of yours.</p>
+        <p><a class="link" href="/alerts/">Log in</a> to see, stop and restart them all. No login yet? <a class="link" href="/alerts/#signup">Sign Up</a>, then tap the link in a CampSwoop email in the same browser to turn it on. Every email also has a link to stop that alert and a link to see all of yours.</p>
       </details>
       <details>
         <summary>Is my email shared?</summary>
@@ -267,6 +254,6 @@
   </div>
 </footer>
 
-<script src="assets/app.js?v=20261205i"></script>
+<script src="assets/app.js?v=20261205j"></script>
 </body>
 </html>
