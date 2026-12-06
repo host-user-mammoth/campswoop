@@ -9,9 +9,10 @@ email, and Google won't verify another account with the owner's phone, so the de
   needs new hashes). The watch sign-up posts to the Worker and asks for no password. The header's Log in
   box becomes the Profile box while this browser is logged in (`campswoop-login` in localStorage, the
   login's end, kept by account.js). `alerts/index.html` + `assets/account.js` is Your alerts, the profile:
-  Log in with "No account? Sign Up" just under it, the list, Change password and Log out (its own CSP in a
-  meta tag: scripts from the site only, data from the API only). Only account.js turns a password into a
-  key (PBKDF2, 600,000 rounds, salted with the address); never change it, or saved passwords stop working.
+  Log in with "No account? Sign Up" just under it, the list, Change password, Log out and Delete account
+  (its own CSP in a meta tag: scripts from the site only, data from the API only). Only account.js turns a
+  password into a key (PBKDF2, 600,000 rounds, salted with the address); never change it, or saved passwords
+  stop working.
   GitHub Pages lets browsers cache files for 10 minutes, so the pages load site.css, app.js and account.js
   with a `?v=` tag (map.js takes app.js's): bump it in both pages whenever any of them changes, or visitors
   get the new page with the old stylesheet.
@@ -35,8 +36,8 @@ email, and Google won't verify another account with the owner's phone, so the de
   on the website. Security rules to keep: text from a sign-up request never goes into an email (names come
   from the booking site), confirming, stopping and Create a login take a button press (POST; Create a login
   and turning on a sign-up also check `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()`
-  forbids them), stopped or ended watches are deleted after 30 days (logins stay: people camp a few times a
-  year), the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
+  forbids them), stopped or ended watches are deleted after 30 days (logins stay until Delete account: people camp a
+  few times a year), the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
   out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
   campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
   alerts or a login. A password becomes the login only after the address is proven, with no email of its
@@ -47,9 +48,9 @@ email, and Google won't verify another account with the owner's phone, so the de
   anywhere.
   Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
   (Start my alerts on a confirm page, or Turn on my login under any email's page). Anyone can sign up with
-  any address, so a pending profile never shows the address's other alerts and can only stop its own, and the
+  any address, so a pending profile never shows the address's other alerts and can only stop or delete its own, and the
   claim is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
-  email opened. Changing it on the site takes the current one. The owner's numbers (accounts made, sign-ups,
+  email opened. Changing it on the site, or Delete account, takes the current one. The owner's numbers (accounts made, sign-ups,
   alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo; counts only,
   from `tally`, which nothing deletes. Each sign-up on the site, account made and alert turned on also pushes to
   the owner's phone through ntfy.sh (`tellOwner`; the topic is the `OWNER_NTFY_TOPIC` secret and works like a

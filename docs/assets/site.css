@@ -542,6 +542,8 @@ body[data-tab="map"] .footer { display: none; }
 .account-empty { margin: 0 0 30px; padding: 20px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; }
 .account-actions .link { min-height: 44px; font-size: 15px; }
+/* Delete account, set apart from the everyday links under a hairline. */
+.account-delete { margin-top: 44px; padding-top: 8px; border-top: 1px solid var(--line); }
 .account-footer { padding-top: 32px; }
 @media (max-width: 560px) {
   .alert-list li { grid-template-columns: minmax(0, 1fr); }

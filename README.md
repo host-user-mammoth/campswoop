@@ -7,7 +7,8 @@ then open the confirm link we send and tap Start my alerts. That's the whole sig
 From then on CampSwoop checks every 5 minutes and emails you a link to each open site whenever one frees
 up for your whole stay. Every alert has a link to stop it and one to see all of yours. To manage them on the
 site, **Log in** to **[Your alerts](https://campswoop.com/alerts/)** (the header's box, which becomes
-**Profile** once you're logged in) and stop, confirm or restart each one, or change the password. No login
+**Profile** once you're logged in) and stop, confirm or restart each one, change the password, or delete the
+account and every alert on it. No login
 yet? **Sign Up** right under the login form: it logs you in at once, and every watch you start while logged in
 shows up there straight away. Alerts started before you signed up join them once you open a link in one of their
 emails in the same browser and tap Start my alerts or Turn on my login.
@@ -54,12 +55,13 @@ Limits: 3 watches per person, 50 active in total, stays up to 14 nights up to ab
 90 emails a day overall (Resend's free plan allows 100), of which at most 60 are confirmation emails, so a
 flood of sign-ups can't stop alerts. Sign Up on the site takes at most 200 a day from everyone, so a flood of
 those can't fill the database in the year they're kept. Ten wrong passwords for one address within 15 minutes, whether logging
-in or changing it, pause that login for 15 minutes; a browser stays logged in for 30 days, and at most 10 at
+in, changing it or deleting the account, pause that login for 15 minutes; a browser stays logged in for 30 days, and at most 10 at
 once per address.
 Watch sign-ups that aren't confirmed within 7 days are dropped, as are Sign Ups on the site not confirmed within
 a year (though one that started a watch stays as long as that watch does); watches end
 on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later. Logins
-stay even with no alerts left, since people camp a few times a year.
+stay even with no alerts left, since people camp a few times a year, until Delete account on Your alerts deletes
+the login and every alert on it at once.
 
 Security: the confirm and stop links open a page with a button, so email scanners that open links can't
 confirm or stop anything. The campground name in an email always comes from the booking site, never from
@@ -82,7 +84,9 @@ replaces an older password for the address and logs out every other browser, and
 the browsers of the sign-up it replaces. The other way in is Create
 a login (or Set a new password) on a page opened from a CampSwoop email: it leads to the login page with a
 link that works once, within an hour, whose secret travels after `#`, so no server sees it. Changing the
-password on the site takes the current one. Logging in sets a random cookie for 30 days
+password on the site takes the current one, as does Delete account: it deletes the login, every alert on the
+address, a sign-up waiting for it and every browser's login, or, from a pending profile, only that sign-up and
+the watches started from it, so a stranger can't delete the owner's alerts. Logging in sets a random cookie for 30 days
 (`__Host-`, HttpOnly, Secure, SameSite=Lax), and a new password logs out every other browser. Only hashes of
 cookies and links are stored (`sessions`), and `login_tries` counts wrong passwords by a keyed hash of the
 address, so it names nobody. The login API takes only JSON from campswoop.com (its Origin, with credentialed

@@ -41,7 +41,7 @@ CREATE INDEX IF NOT EXISTS sessions_by_email ON sessions (email);
 
 -- Logins for Your alerts. The browser turns the password into a key (PBKDF2, salted with the address) and sends only
 -- that; this keeps a SHA-256 of the key with a random salt. Kept when the address's last watch is gone: people
--- camp a few times a year.
+-- camp a few times a year. Delete account on Your alerts deletes it, with every watch on the address.
 CREATE TABLE IF NOT EXISTS accounts (
   email TEXT PRIMARY KEY,
   salt TEXT NOT NULL,

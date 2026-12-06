@@ -1,11 +1,11 @@
 /* CampSwoop: Your alerts (campswoop.com/alerts/), the profile. Logs in to api.campswoop.com with an email and a
-   password, then lists every alert on the address with buttons to stop, confirm or restart each, and changes the
-   password. Sign Up logs this browser in at once, to a profile with the alerts started while logged in, until a page
-   opened from a CampSwoop email, in this browser, confirms the address and brings in the rest (CampSwoop sends no
-   email of its own for it). The password never leaves this page: it becomes a key (PBKDF2,
-   600,000 rounds of SHA-256, salted with the address), and only the key is sent. A link to set a password arrives as
-   #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of the address bar
-   straight away. */
+   password, then lists every alert on the address with buttons to stop, confirm or restart each, changes the password
+   and deletes the account (each with the password again). Sign Up logs this browser in at once, to a profile with the
+   alerts started while logged in, until a page opened from a CampSwoop email, in this browser, confirms the address
+   and brings in the rest (CampSwoop sends no email of its own for it). The password never leaves this page: it
+   becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address), and only the key is sent. A link to set
+   a password arrives as #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of
+   the address bar straight away. */
 "use strict";
 
 const API = "https://api.campswoop.com";
@@ -49,10 +49,10 @@ async function passwordKey(email, password) {
 }
 
 // ---------------------------------------------------------------- Views
-// The header's box is the Profile box while logged in (the list, Change password) and Log in otherwise.
+// The header's box is the Profile box while logged in (the list, Change password, Delete account) and Log in otherwise.
 function show(view, { focus = false } = {}) {
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== view;
-  const inside = view === "view-list" || view === "view-change";
+  const inside = ["view-list", "view-change", "view-delete"].includes(view);
   $("nav-profile").hidden = !inside;
   $("nav-login").hidden = inside || view === "view-wait";
   if (view === "view-list") $("nav-profile").setAttribute("aria-current", "page");
@@ -108,10 +108,10 @@ function loggedIn(data, { focus = false, message = "" } = {}) {
 }
 
 // A browser logged in from Sign Up, before an email has confirmed the address (pending), lists only the alerts started
-// while logged in, says how to bring in the rest, and has no Change password.
+// while logged in, says how to bring in the rest, and has no Change password; Delete account leaves the rest on.
 function render(data) {
   $("list-email").textContent = data.email;
-  $("list-pending").hidden = !data.pending;
+  $("list-pending").hidden = $("delete-pending").hidden = !data.pending;
   $("change-link").hidden = Boolean(data.pending);
   names = Object.fromEntries(data.alerts.map(alert => [alert.id, alert.name]));
   $("alert-list").replaceChildren(...data.alerts.map(alert => {
@@ -187,7 +187,7 @@ for (const id of ["nav-login", "login-link"]) {
   });
 }
 
-// The Profile box, on this page: the list, from Change password too.
+// The Profile box, on this page: the list, from Change password or Delete account too.
 onPlainClick("nav-profile", () => show("view-list", { focus: true }));
 
 // ---------------------------------------------------------------- Signing up
@@ -300,6 +300,44 @@ $("change-form").addEventListener("submit", async event => {
   if (!data.alerts) return fieldError("change-error", data.error, data.status === 403 || data.status === 429 ? current : fresh);
   current.value = fresh.value = "";
   loggedIn(data, { focus: true, message: "Password changed. Any other device logged in with the old one is logged out." });
+});
+
+// ---------------------------------------------------------------- Deleting the account
+// Logged in from Sign Up (pending), only the sign-up and the alerts on the list go.
+$("delete-link").addEventListener("click", () => {
+  clearErrors();
+  note("list-note");
+  $("delete-email").value = $("list-email").textContent;
+  $("delete-password").value = "";
+  show("view-delete", { focus: !finePointer });
+  if (finePointer) $("delete-password").focus();
+});
+
+$("delete-cancel").addEventListener("click", () => {
+  clearErrors();
+  show("view-list");
+  $("delete-link").focus();
+});
+
+$("delete-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const field = $("delete-password"), button = $("delete-button");
+  if (button.disabled) return;
+  clearErrors();
+  if (!field.value) return fieldError("delete-error", "Enter your password.", field);
+  hidePassword(field);
+  busy(button, "Deleting…");
+  const data = await withKey($("delete-email").value, field.value, key => call("/account/delete", { key }));
+  idle(button);
+  if (data.status === 401) {
+    field.value = "";
+    forget();
+    return showLogin(data.error, "error");
+  }
+  if (!data.deleted) return fieldError("delete-error", data.error, field);
+  forget();
+  field.value = $("login-email").value = $("login-password").value = "";
+  showLogin("Your account is deleted, and every alert on it.");
 });
 
 // ---------------------------------------------------------------- The list

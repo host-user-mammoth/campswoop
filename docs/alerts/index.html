@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="/assets/site.css?v=20261205l">
+<link rel="stylesheet" href="/assets/site.css?v=20261205m">
 </head>
 <body class="account-page">
 
@@ -131,6 +131,9 @@
       <button type="button" class="link" id="change-link">Change password</button>
       <button type="button" class="link" id="logout">Log out</button>
     </div>
+    <div class="account-actions account-delete">
+      <button type="button" class="link" id="delete-link">Delete account</button>
+    </div>
   </section>
 
   <section id="view-change" aria-labelledby="change-title" hidden>
@@ -161,6 +164,32 @@
     </form>
   </section>
 
+  <!-- The password again, so a device someone else left logged in can't. Nothing is emailed; the alerts just stop. -->
+  <section id="view-delete" aria-labelledby="delete-title" hidden>
+    <p class="account-kicker">Profile</p>
+    <h1 id="delete-title" tabindex="-1">Delete Account</h1>
+    <p class="account-lead">This deletes your login and every alert on your list, and logs you out on every device. It can't be
+      undone.</p>
+    <!-- Logged in from Sign Up, before an email has confirmed the address: only the sign-up and its alerts go. -->
+    <p class="account-aside" id="delete-pending" hidden>Already getting CampSwoop emails? Those alerts aren't on your list and
+      stay on: each of their emails has a Stop these alerts link.</p>
+    <form class="account-form" id="delete-form" method="post" novalidate>
+      <label class="field-label" for="delete-email">Email</label>
+      <input class="field" id="delete-email" name="email" type="email" autocomplete="username" readonly>
+      <label class="field-label" for="delete-password">Password</label>
+      <div class="password">
+        <input class="field" id="delete-password" name="password" type="password" autocomplete="current-password" maxlength="200" required
+               aria-describedby="delete-error">
+        <button type="button" class="show-password" aria-controls="delete-password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="form-error" id="delete-error" hidden></p>
+      <div class="account-actions">
+        <button class="btn btn-ember" id="delete-button" type="submit">Delete my account</button>
+        <button type="button" class="link" id="delete-cancel">Cancel</button>
+      </div>
+    </form>
+  </section>
+
   <noscript><p class="account-lead">Your alerts needs JavaScript. Every CampSwoop alert email also has a link to all your alerts.</p></noscript>
 </main>
 
@@ -171,6 +200,6 @@
   </div>
 </footer>
 
-<script src="/assets/account.js?v=20261205l"></script>
+<script src="/assets/account.js?v=20261205m"></script>
 </body>
 </html>

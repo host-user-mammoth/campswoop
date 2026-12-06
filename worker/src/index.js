@@ -350,7 +350,8 @@ async function unsubscribe(url, env) {
 // profile with the alerts started from it on campswoop.com and none of the address's others, until a page opened from
 // one of those emails, in a browser logged in that way, confirms the address and makes the password its login. Any of
 // those pages also offers Create a login or Set a new password. Logged in, the password can be changed on the site
-// with the current one. Logins stay when the address's last watch is gone: people camp a few times a year.
+// with the current one, and Delete account (the password again) deletes the login and every alert on it. Otherwise
+// logins stay when the address's last watch is gone: people camp a few times a year.
 
 async function manage(request, url, env) {
   const watch = await findWatch(env, url.searchParams);
@@ -562,6 +563,7 @@ async function accountApi(request, url, env) {
   if (method === "POST" && pathname === "/account/setup") return checkSetup(env, body);
   if (method === "POST" && pathname === "/account/password") return setPassword(env, body);
   if (method === "POST" && pathname === "/account/change") return changePassword(request, env, body);
+  if (method === "POST" && pathname === "/account/delete") return deleteAccount(request, env, body);
   return json({ error: "not found" }, 404);
 }
 
@@ -777,6 +779,39 @@ async function changePassword(request, env, { current, key }) {
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(tries),
   ]);
   return json(await accountData(env, login));
+}
+
+// Delete account on Your alerts: the password first, as for Change password, and wrong ones count toward the same
+// pause. Logged in, it deletes the address's login and every alert on it, email address and all, a sign-up waiting
+// for the address, and every browser's login (they're logged out). Logged in to a sign-up (pending), only that sign-up
+// and the alerts started from it: a stranger who signed up with someone's address can't touch the address's own login
+// or alerts, and the address's wrong-password count stays. Nothing is emailed; the alerts just stop.
+async function deleteAccount(request, env, { key }) {
+  const login = await session(request, env);
+  const claim = login ? null : await claimHere(request, env);
+  if (!login && !claim) return json({ email: null, error: "Your login has ended. Log in again." }, 401);
+  if (typeof key !== "string" || !PASSWORD_KEY.test(key)) return json({ error: RELOAD }, 400);
+  const email = (login || claim).email, tries = await triesId(env, email);
+  if (await paused(env, tries)) return json({ error: PAUSED }, 429);
+  const right = login ? await rightPassword(env, email, key) : safeEqual(await sha256(`${claim.salt}:${key}`), claim.hash);
+  if (!right) {
+    if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
+    return json({ error: "That isn't your password." }, 403);
+  }
+  await env.DB.batch(login ? [
+    env.DB.prepare("DELETE FROM watches WHERE email = ?").bind(email),
+    env.DB.prepare("DELETE FROM accounts WHERE email = ?").bind(email),
+    env.DB.prepare("DELETE FROM sessions WHERE email = ?").bind(email),
+    env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
+    env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(tries),
+  ] : [
+    env.DB.prepare("DELETE FROM watches WHERE email = ? AND signup = ?").bind(email, claim.salt),
+    env.DB.prepare("DELETE FROM signups WHERE email = ? AND salt = ?").bind(email, claim.salt),
+    env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
+  ]);
+  const response = json({ email: null, deleted: true });
+  response.headers.set("Set-Cookie", sessionCookie("", 0));
+  return response;
 }
 
 // A link to set a password, opened on the page: which address it's for. Reading it doesn't use it up.
