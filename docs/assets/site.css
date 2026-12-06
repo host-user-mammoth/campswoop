@@ -85,7 +85,7 @@ button, .btn, .nav-box, .chips label, .toggle, summary {
 }
 /* Labels: the mono, short, for names and data. Hints, fine print and errors stay in Archivo. */
 .hero-kicker, .steps-label, .step-n, .specs dt, .field-label, .options summary, .preview figcaption, .sheet-handle,
-.map-clock, .pop-kicker, .map-results .group, .facts dt, .tick, .account-kicker, .alert-list em {
+.map-clock, .pop-kicker, .map-results .group, .facts dt, .tick, .account-kicker, .alert-list em, .verify-label {
   font-family: var(--font-mono); font-size: 11px; font-weight: 400; font-stretch: normal;
   letter-spacing: 0.12em; line-height: 1.4; text-transform: uppercase; color: var(--ink-3);
 }
@@ -526,6 +526,13 @@ body[data-tab="map"] .footer { display: none; }
 .account-switch { margin: 18px 0 0; font-size: 15px; color: var(--ink-2); }
 .account-switch .link { display: inline-flex; align-items: center; min-height: 44px; margin-left: 4px; font-size: 15px; }
 .account-aside { margin: 0 0 30px; max-width: 54ch; font-size: 14px; line-height: 1.55; color: var(--ink-3); }
+/* Verify your email: first on a profile from Sign Up until an email verifies the address. A box like the notes, an
+   ember rule on top for the one thing left to do, and a hairline over the aside, as in the main page's inbox tip. */
+.verify { margin: 0 0 30px; padding: 18px 20px 20px; border: 1px solid var(--line-strong); border-top-color: var(--ember); background: var(--surface); }
+.verify-label { margin: 0 0 8px; color: var(--ember-hi); }
+.verify-text { margin: 0; max-width: 54ch; font-size: 16px; line-height: 1.55; color: var(--ink-2); overflow-wrap: break-word; }
+.verify-text b { color: var(--ink); font-weight: 600; }
+.verify-aside { margin: 14px 0 0; padding-top: 12px; max-width: 54ch; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; color: var(--ink-3); }
 .account-form .account-actions { margin-top: 4px; }
 .alert-list { list-style: none; margin: 0 0 34px; padding: 0; border-top: 1px solid var(--line); }
 .alert-list li {

@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="/assets/site.css?v=20261205m">
+<link rel="stylesheet" href="/assets/site.css?v=20261205n">
 </head>
 <body class="account-page">
 
@@ -120,12 +120,16 @@
     <h1 id="list-title" tabindex="-1">Your Alerts</h1>
     <p class="account-lead">For <b id="list-email"></b></p>
     <div class="result" id="list-note" role="status" hidden></div>
+    <!-- Logged in from Sign Up, before an email has verified the address: the list has only the alerts started while
+         logged in, and this says how to verify it. Sign Up sends no email, so it's a CampSwoop email opened in this
+         browser (account.js says which), which turns the account on and brings in the address's other alerts. -->
+    <div class="verify" id="list-pending" hidden>
+      <p class="verify-label">One more step</p>
+      <p class="verify-text" id="verify-text"></p>
+      <p class="verify-aside" id="verify-aside"></p>
+    </div>
     <ul class="alert-list" id="alert-list" aria-labelledby="list-title"></ul>
     <p class="account-empty" id="alert-empty" hidden>No alerts right now. Start a watch and it shows up here.</p>
-    <!-- Logged in from Sign Up, before an email has confirmed the address: the list has only the alerts started while
-         logged in. A page opened from any CampSwoop email, in this browser, brings in the rest. -->
-    <p class="account-aside" id="list-pending" hidden>Already getting CampSwoop emails? Open a link in one of them in this
-      browser to see those alerts here too.</p>
     <div class="account-actions">
       <a class="btn btn-ember" href="/">Start a watch</a>
       <button type="button" class="link" id="change-link">Change password</button>
@@ -200,6 +204,6 @@
   </div>
 </footer>
 
-<script src="/assets/account.js?v=20261205m"></script>
+<script src="/assets/account.js?v=20261205n"></script>
 </body>
 </html>

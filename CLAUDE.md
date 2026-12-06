@@ -47,7 +47,10 @@ email, and Google won't verify another account with the owner's phone, so the de
   from it while logged in (`watches.signup`; the main page's sign-up sends the cookie), as its password does
   anywhere.
   Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
-  (Start my alerts on a confirm page, or Turn on my login under any email's page). Anyone can sign up with
+  (Start my alerts on a confirm page, or Turn on my login under any email's page). The pending profile says so first,
+  in a Verify your email box naming which email (a watch to start, the confirm link that's out, or that link again
+  once its alert went on in another browser: `waiting` and `on` from `pendingData`), and the main page's answer
+  in such a browser says to open the confirm link there. Anyone can sign up with
   any address, so a pending profile never shows the address's other alerts and can only stop or delete its own, and the
   claim is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
   email opened. Changing it on the site, or Delete account, takes the current one. The owner's numbers (accounts made, sign-ups,

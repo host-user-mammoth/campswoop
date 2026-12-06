@@ -176,9 +176,14 @@ async function signup(request, env) {
 
   let watch = same;
   const lastSent = same && same.updated;
+  // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie): a
+  // new watch is that sign-up's, so its profile shows it before the address is confirmed, and the confirm link opened
+  // in this browser verifies the address too, so the answer says where to open it.
+  const starter = await signupHere(request, env, email);
+  const here = "Open it in this browser and tap Start my alerts: that also verifies your email and turns your account on.";
   // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes.
   if (watch && watch.updated > ago(600e3)) {
-    return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.` });
+    return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.${starter ? ` ${here}` : ""}` });
   }
   // Confirmation emails stop at SIGNUP_EMAIL_LIMIT a day, so a flood of sign-ups can't use up the alerts' share.
   // Counted in sends under its own key beside the day's total.
@@ -192,9 +197,6 @@ async function signup(request, env) {
   if (watch) {
     await env.DB.prepare("UPDATE watches SET updated = ? WHERE id = ?").bind(now, watch.id).run();
   } else {
-    // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie):
-    // the watch is that sign-up's, so its profile shows it before the address is confirmed.
-    const starter = await signupHere(request, env, email);
     watch = { id: randomId(9), token: randomId(24), email, link, name, check_in: checkIn, check_out: checkOut,
               camping, length, status: "pending", created: now, updated: now, ip };
     await env.DB.prepare(
@@ -210,7 +212,7 @@ async function signup(request, env) {
       : env.DB.prepare("DELETE FROM watches WHERE id = ?").bind(watch.id)).run();
     return json({ error: sent.error }, 503);
   }
-  return json({ ok: true, message: `Almost done: we emailed a confirm link to ${email}. Tap it to start your alerts.` });
+  return json({ ok: true, message: `Almost done: we emailed a confirm link to ${email}. ${starter ? here : "Tap it to start your alerts."}` });
 }
 
 // Counts links people paste from booking sites CampSwoop doesn't support yet, to decide what to add next.
@@ -603,7 +605,10 @@ async function pendingData(env, { email, expires, salt }) {
   const { results } = await env.DB.prepare("SELECT * FROM watches WHERE email = ? AND signup = ? " +
     "ORDER BY status IN ('stopped', 'ended'), check_in, created").bind(email, salt).all();
   const today = todayEastern();
-  return { email, expires, pending: true, alerts: results.map(w => alertItem(w, today, true)) };
+  // For the profile's Verify your email: a confirm link is out for an alert started from the sign-up (waiting), or one
+  // went on from its email in another browser (on), which leaves this one still to open a CampSwoop email.
+  const has = status => results.some(w => w.status === status);
+  return { email, expires, pending: true, waiting: has("pending"), on: has("active"), alerts: results.map(w => alertItem(w, today, true)) };
 }
 
 // One alert on Your alerts. Before the address is confirmed (pending) the only button is Stop: confirming takes the

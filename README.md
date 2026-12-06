@@ -78,7 +78,10 @@ keeps the sign-up's salt), which it can stop but not confirm or restart, and non
 The password logs in to the same pending profile in any browser. Only a
 page opened from a CampSwoop email for that address (proving the inbox), in a browser logged in that way
 (proving the sign-up), turns it on: Start my alerts on a confirm page, or Turn on my login under any email's
-page, each a button press on that page. So a stranger who signs up with someone else's address sees only what
+page, each a button press on that page. The pending profile says so first, in a Verify your email box that
+names the email to open: a watch's confirm link, the one already out, or that link again once its alert went
+on in another browser. And the main page's answer, in a browser logged in to a sign-up for the address, says
+to open the confirm link in that browser. So a stranger who signs up with someone else's address sees only what
 they start themselves: the owner's taps never turn on a sign-up made in another browser. Turning one on
 replaces an older password for the address and logs out every other browser, and signing up again logs out
 the browsers of the sign-up it replaces. The other way in is Create

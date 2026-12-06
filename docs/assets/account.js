@@ -108,10 +108,11 @@ function loggedIn(data, { focus = false, message = "" } = {}) {
 }
 
 // A browser logged in from Sign Up, before an email has confirmed the address (pending), lists only the alerts started
-// while logged in, says how to bring in the rest, and has no Change password; Delete account leaves the rest on.
+// while logged in, says how to verify the address, and has no Change password; Delete account leaves the rest on.
 function render(data) {
   $("list-email").textContent = data.email;
   $("list-pending").hidden = $("delete-pending").hidden = !data.pending;
+  if (data.pending) verifyPrompt(data);
   $("change-link").hidden = Boolean(data.pending);
   names = Object.fromEntries(data.alerts.map(alert => [alert.id, alert.name]));
   $("alert-list").replaceChildren(...data.alerts.map(alert => {
@@ -136,6 +137,20 @@ function render(data) {
   }));
   $("alert-list").hidden = !data.alerts.length;
   $("alert-empty").hidden = data.alerts.length > 0;
+}
+
+// Verify your email, over a pending profile's list. Sign Up sends no email of its own, so it takes a CampSwoop email
+// opened in this browser: the confirm link of a watch started here (waiting), that link again once its alert went on
+// in another browser such as a phone (on: its page offers Turn on my login), or else a watch to start.
+function verifyPrompt({ email, waiting, on }) {
+  $("verify-text").replaceChildren(element("b", "Verify your email to turn your account on."), " ", waiting
+    ? `We emailed a confirm link to ${email}. Open it in this browser and tap Start my alerts.`
+    : on ? "Open your confirm link again in this browser and tap Turn on my login."
+    : "Start a watch and we'll email you a confirm link. Open it in this browser and tap Start my alerts.");
+  const aside = $("verify-aside");
+  aside.textContent = waiting ? "Not in your inbox? Gmail often puts CampSwoop under Promotions, so look there and in Spam."
+    : on ? "" : "Already getting CampSwoop emails? Open All your alerts at the bottom of one, in this browser, and tap Turn on my login.";
+  aside.hidden = !aside.textContent;
 }
 
 function element(tag, text, className) {
