@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   email TEXT NOT NULL,
   created TEXT NOT NULL,
   expires TEXT NOT NULL,
-  ip TEXT                                 -- verify: salted hash of the internet address that asked for it, for rate limits
+  ip TEXT,                                -- verify: salted hash of the internet address that asked for it, for rate limits
+  signup TEXT                             -- claim: the salt of the sign-up it's logged in to; a newer sign-up voids it
 );
 CREATE INDEX IF NOT EXISTS sessions_by_email ON sessions (email);
 

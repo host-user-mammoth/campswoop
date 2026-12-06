@@ -316,7 +316,7 @@ async function stop(request, url, env) {
   if (!watch) return notFoundPage(env);
   const live = watch.status === "active" || watch.status === "pending";
   if (request.method === "POST" && params.get("back")) { // the Stop button on the list of alerts
-    if (live) await setStatus(env, watch.id, "stopped");
+    if (live) await stopWatch(env, watch);
     return goBack(watch);
   }
   if (!live) {
@@ -328,7 +328,7 @@ async function stop(request, url, env) {
     return page(env, "Stop This Alert?", `<p class="lead">You won't get any more emails for this stay.</p>${facts(watch)}
       <div class="actions">${stopForm(watch, "Stop these alerts")}</div>`, { kicker: "Stop alerts" });
   }
-  await setStatus(env, watch.id, "stopped");
+  await stopWatch(env, watch);
   return page(env, "Alert Stopped", `<p class="lead">You won't get more alerts for this stay.</p>${facts(watch)}
     <div class="actions">${pageButton(env.SITE, "Watch another campground")}</div>`, { kicker: "Stopped" });
 }
@@ -336,7 +336,7 @@ async function stop(request, url, env) {
 // One-click unsubscribe from the email app's own button (RFC 8058).
 async function unsubscribe(url, env) {
   const watch = await findWatch(env, url.searchParams);
-  if (watch && (watch.status === "active" || watch.status === "pending")) await setStatus(env, watch.id, "stopped");
+  if (watch && (watch.status === "active" || watch.status === "pending")) await stopWatch(env, watch);
   return new Response("Unsubscribed", { status: 200 });
 }
 
@@ -481,18 +481,21 @@ async function createLogin(request, env) {
 const KEPT_SIGNUP = "u.created > ?";
 
 // The sign-up this browser is logged in to, if any: its login cookie names a claim session (from signing up, or
-// logging in with that sign-up's password). Its address, when the login ends, and the sign-up's salt and hash.
+// logging in with that sign-up's password). Its address, when the login ends, and the sign-up's salt and hash. A claim
+// names its sign-up by the sign-up's salt (sessions.signup), so once a newer sign-up for the address replaces that one,
+// the claim counts for nothing: whoever made the newer one can't have a browser logged in to the older one turn it on.
 async function claimHere(request, env) {
   const secret = cookieValue(request, SESSION_COOKIE);
   if (!/^[\w-]{20,64}$/.test(secret)) return null;
-  return env.DB.prepare("SELECT s.email, s.expires, u.salt, u.hash FROM sessions s JOIN signups u ON u.email = s.email " +
+  return env.DB.prepare("SELECT s.email, s.expires, u.salt, u.hash FROM sessions s JOIN signups u ON u.email = s.email AND u.salt = s.signup " +
     `WHERE s.id = ? AND s.kind = 'claim' AND s.expires > ? AND ${KEPT_SIGNUP}`)
     .bind(await sha256(secret), new Date().toISOString(), signupCutoff()).first();
 }
 
 // The link that verifies a sign-up's email proves the inbox, and the sign-up's browser or its password proves whoever
 // chose that password: then the password becomes the address's login. One that replaces an older password logs out the
-// browsers logged in with that one; those logged in to this sign-up stay logged in, now in full.
+// browsers logged in with that one; those logged in to this sign-up stay logged in, now in full, and any logged in to
+// another sign-up for the address (one that came in meanwhile) are logged out.
 async function turnOnSignup(env, email, chosen) {
   const now = new Date().toISOString();
   const first = !(await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(email).first());
@@ -501,7 +504,8 @@ async function turnOnSignup(env, email, chosen) {
     env.DB.prepare("INSERT INTO accounts (email, salt, hash, created, updated) VALUES (?1, ?2, ?3, ?4, ?4) " +
       "ON CONFLICT(email) DO UPDATE SET salt = ?2, hash = ?3, updated = ?4").bind(email, chosen.salt, chosen.hash, now),
     env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind IN ('browser', 'setup')").bind(email),
-    env.DB.prepare("UPDATE sessions SET kind = 'browser' WHERE email = ? AND kind = 'claim'").bind(email),
+    env.DB.prepare("UPDATE sessions SET kind = 'browser', signup = NULL WHERE email = ? AND kind = 'claim' AND signup = ?").bind(email, chosen.salt),
+    env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
     env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(await triesId(env, email)),
   ]);
@@ -611,7 +615,8 @@ async function logIn(env, body) {
   // The password of a sign-up waiting for its email to be verified logs in to that sign-up's pending profile. Only
   // whoever chose that password gets in, and it tells them nothing about the address. It doesn't clear the
   // wrong-password count, which would let a stranger's own sign-up reset the pause on someone's address.
-  if (await waitingSignup(env, email, key)) return startClaim(env, email);
+  const chosen = await waitingSignup(env, email, key);
+  if (chosen) return startClaim(env, email, chosen.salt);
   // A wrong password and an address without a login get the same answer and both count toward the pause, so neither
   // tells anyone whether the address uses CampSwoop.
   if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
@@ -652,7 +657,7 @@ async function signUp(request, env, body) {
   const count = (today || 0) + 1;
   tellOwner(env, "New sign-up", async () => "Someone signed up on campswoop.com. It becomes an account once they verify their " +
     `email.\n${count} sign-up${count === 1 ? "" : "s"} today`);
-  return startClaim(env, email);
+  return startClaim(env, email, salt);
 }
 
 // Whether to email a new link to verify an address: at most one every 10 minutes and MAX_VERIFY_EMAILS_PER_DAY a day to
@@ -719,7 +724,7 @@ async function verifyAddress(request, env, { verify, key }) {
     .bind(email, signupCutoff()).first();
   if (!chosen) return json({ error: EXPIRED_VERIFY }, 404);
   const claim = await claimHere(request, env);
-  if (claim?.email === email) {
+  if (claim?.email === email && claim.salt === chosen.salt) {
     await turnOnSignup(env, email, chosen);
     return json(await accountData(env, claim)); // this browser's claim is a full login now
   }
@@ -742,9 +747,10 @@ async function waitingSignup(env, email, key) {
   return chosen && safeEqual(await sha256(`${chosen.salt}:${key}`), chosen.hash) ? chosen : null;
 }
 
-// Logs this browser in to a waiting sign-up for LOGGED_IN_DAYS, as long as the sign-up is kept.
-async function startClaim(env, email) {
-  const login = await newSession(env, email, { kind: "claim" });
+// Logs this browser in to a waiting sign-up (named by its salt) for LOGGED_IN_DAYS, as long as that sign-up is the one
+// waiting.
+async function startClaim(env, email, signup) {
+  const login = await newSession(env, email, { kind: "claim", signup });
   const response = json(pendingData({ email, expires: login.expires }));
   response.headers.set("Set-Cookie", sessionCookie(login.secret, LOGGED_IN_DAYS * 86400));
   return response;
@@ -773,11 +779,11 @@ async function wrongTry(env, tries) {
 
 // Logs a browser in to the address (or, as a claim, to its waiting sign-up): a new random cookie, stored only as its
 // hash. At most 10 browsers stay logged in each way; an 11th logs out the one that logged in longest ago.
-async function newSession(env, email, { kind = "browser", expires = new Date(Date.now() + LOGGED_IN_DAYS * 86400e3) } = {}) {
+async function newSession(env, email, { kind = "browser", signup = null, expires = new Date(Date.now() + LOGGED_IN_DAYS * 86400e3) } = {}) {
   const secret = randomId(32), now = new Date().toISOString();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO sessions (id, kind, email, created, expires) VALUES (?, ?, ?, ?, ?)")
-      .bind(await sha256(secret), kind, email, now, expires.toISOString()),
+    env.DB.prepare("INSERT INTO sessions (id, kind, email, created, expires, signup) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(await sha256(secret), kind, email, now, expires.toISOString(), signup),
     env.DB.prepare("DELETE FROM sessions WHERE kind = ?1 AND email = ?2 AND id NOT IN " +
       "(SELECT id FROM sessions WHERE kind = ?1 AND email = ?2 ORDER BY created DESC LIMIT 10)").bind(kind, email),
   ]);
@@ -812,7 +818,7 @@ async function changeAlert(request, env, { id, action }) {
   const watch = typeof id === "string" && await env.DB.prepare("SELECT * FROM watches WHERE id = ? AND email = ?").bind(id, login.email).first();
   let problem = "";
   if (watch && alertItem(watch, todayEastern()).actions.includes(action)) {
-    if (action === "stop") await setStatus(env, watch.id, "stopped");
+    if (action === "stop") await stopWatch(env, watch);
     else problem = TURN_ON_PROBLEMS[(await turnOn(env, watch)).problem] || "";
   }
   const data = await accountData(env, login);
@@ -991,7 +997,8 @@ async function activeWatches(env) {
     // logged-in browsers and links to set a password or verify an address go when they expire. Wrong-password counts
     // are kept a day.
     env.DB.prepare("DELETE FROM signups WHERE created < ?").bind(signupCutoff()),
-    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind = 'claim' AND email NOT IN (SELECT email FROM signups))").bind(now),
+    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind = 'claim' AND NOT EXISTS " +
+      "(SELECT 1 FROM signups u WHERE u.email = sessions.email AND u.salt = sessions.signup))").bind(now),
     env.DB.prepare("DELETE FROM login_tries WHERE first < ? AND (paused_until IS NULL OR paused_until < ?)")
       .bind(new Date(Date.now() - 86400e3).toISOString(), now),
   ]);
@@ -1395,6 +1402,12 @@ const validEmail = email => email.length <= 200 && /^[^\s@<>()",;:\\[\]]+@[a-z0-
 
 function setStatus(env, id, status) {
   return env.DB.prepare("UPDATE watches SET status = ?, updated = ? WHERE id = ?").bind(status, new Date().toISOString(), id).run();
+}
+
+// Stop on a watch that was never confirmed ends it, as a confirm link left unused does: Restart needs no email, and
+// every alert is confirmed from its own (the owner's rule). Starting the stay again sends a new confirm link.
+function stopWatch(env, watch) {
+  return setStatus(env, watch.id, watch.status === "pending" ? "ended" : "stopped");
 }
 
 function authorized(request, env) {

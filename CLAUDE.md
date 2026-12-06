@@ -35,8 +35,9 @@ email, and Google won't verify another account with the owner's phone, so the de
   (`/account`). Deploy with `npx wrangler deploy` from `worker/`. CampSwoop sends three kinds of email only (the
   owner's rule): an alert's confirm link, the link that verifies a Sign Up's email (`verifyEmail`), and the alert;
   everything else, logins and passwords included, happens on the website. Every alert is confirmed from its own
-  email, logged in or not (the owner's rule), so Your alerts has no Confirm button, and the main page's sign-up works
-  and answers the same for everyone. Security rules to keep: text from a sign-up request never goes into an email
+  email, logged in or not (the owner's rule), so Your alerts has no Confirm button, Stop ends a watch that was never
+  confirmed (`stopWatch`; Restart needs no email, so it's only for alerts confirmed once), and the main page's sign-up
+  works and answers the same for everyone. Security rules to keep: text from a sign-up request never goes into an email
   (names come from the booking site), confirming, stopping and Create a login take a button press (POST; Create a
   login also checks `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()` forbids them), stopped or
   ended watches are deleted after 30 days (logins stay until Delete account: people camp a few times a year), the
@@ -50,6 +51,8 @@ email, and Google won't verify another account with the owner's phone, so the de
   for 24 hours; the secret after `#` reaches no server). The link makes the sign-up the login (`verifyAddress`,
   `turnOnSignup`) in the browser logged in to that sign-up, or in any other once the sign-up's password is typed:
   anyone can sign up with any address, and that is what keeps the owner's tap from turning on a stranger's sign-up.
+  A claim names its own sign-up (`sessions.signup`, the sign-up's salt) and counts for nothing once a newer sign-up
+  replaces it, so a stranger's Sign Up landing mid-request never inherits the owner's browser.
   Verify emails go at most every 10 minutes and 5 a day to an address and 10 an hour from one internet address
   (`linkAllowed`; `sessions.ip` is a salted hash), within the day's 60; links stay until they expire, even once used,
   so neither deleting nor verifying resets those counts, and any unexpired link works for the address's newest

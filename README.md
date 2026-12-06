@@ -80,7 +80,9 @@ alerts with its secret after `#`, so no server sees it, and works for 24 hours (
 sign-up's password logs in to the same pending profile in any browser, where Send the link again sends another
 within the limits. Opened in a browser logged in to the sign-up, the link turns it on at once; anywhere else it
 first asks for the password chosen at Sign Up. So a stranger who signs up with someone else's address sees nothing
-of theirs and can't verify it, and the owner's taps never turn on a sign-up made in another browser. Turning one on
+of theirs and can't verify it, and the owner's taps never turn on a sign-up made in another browser. A browser's
+claim names its own sign-up, so once a newer sign-up for the address replaces that one, the claim counts for
+nothing, even if the newer one came in while the first was still being saved. Turning one on
 makes its password the address's login, replacing an older one and logging out the browsers logged in with that;
 those logged in to the sign-up stay logged in, now to the full profile. Signing up again replaces a sign-up still
 waiting and logs out its browsers, and a link already out for the address works for the new one. Watches never
