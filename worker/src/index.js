@@ -4,7 +4,8 @@
 // and serves the confirm, stop and manage pages. Your alerts on campswoop.com (docs/alerts/) logs in here
 // with an email and a password (/account). The checker (alerts.py on GitHub Actions) calls the
 // /api/ endpoints with API_TOKEN to list active watches and to email a watcher. Only this Worker sees
-// email addresses; it sends all email through Resend (RESEND_API_KEY).
+// email addresses; it sends all email through Resend (RESEND_API_KEY). New sign-ups, accounts and alerts push to the
+// owner's phone through ntfy.sh (OWNER_NTFY_TOPIC), never with an address.
 
 const MAX_WATCHES_PER_PERSON = 3;
 const MAX_ACTIVE_WATCHES = 50;
@@ -23,6 +24,7 @@ const LOGIN_PAUSE_MINUTES = 15;
 const SESSION_COOKIE = "__Host-campswoop"; // the __Host- prefix: only ever sent to this host, over https
 const SIGNUP_DAYS = 365; // a sign-up on the site waits this long for an email to confirm its address, unless it starts a watch
 const MAX_SITE_SIGNUPS_PER_DAY = 200; // Sign Ups on the site a day, from everyone: kept a year, a flood of them could fill the database
+const OWNER_PUSHES_PER_DAY = 100; // pushes to the owner's phone a day; ntfy.sh takes 250 a day from one sender
 const PASSWORD_KEY = /^[0-9a-f]{64}$/; // what the browser sends instead of the password (account.js)
 
 // Booking links CampSwoop can watch. Keep in sync with SOURCES in alerts.py and docs/index.html.
@@ -38,10 +40,12 @@ const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 class NotFound extends Error {}
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Links carry each watch's secret token, so plain http is only ever sent on to https.
     if (url.protocol === "http:") return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 301);
+    // Pushes to the owner's phone (tellOwner) finish after the answer goes out.
+    env = { ...env, later: promise => ctx.waitUntil(promise) };
     return secured(await respond(request, url, env), env);
   },
 };
@@ -346,7 +350,7 @@ async function unsubscribe(url, env) {
 // profile with the alerts started from it on campswoop.com and none of the address's others, until a page opened from
 // one of those emails, in a browser logged in that way, confirms the address and makes the password its login. Any of
 // those pages also offers Create a login or Set a new password. Logged in, the password can be changed on the site
-// with the current one. Logins and sessions go with the address's last watch.
+// with the current one. Logins stay when the address's last watch is gone: people camp a few times a year.
 
 async function manage(request, url, env) {
   const watch = await findWatch(env, url.searchParams);
@@ -416,6 +420,10 @@ async function turnOn(env, watch) {
   if (watch.status !== "pending" && mine >= MAX_WATCHES_PER_PERSON) return "yours";
   if (active >= MAX_ACTIVE_WATCHES) return "full";
   await setStatus(env, watch.id, "active");
+  if (watch.status === "pending") {
+    tellOwner(env, "New alert", async () =>
+      `${displayName(watch.name)}\n${describeStay(watch)}\n${active + 1} of ${MAX_ACTIVE_WATCHES} alerts on now`);
+  }
   return "";
 }
 
@@ -494,6 +502,7 @@ async function turnOnSignup(request, env, email) {
   const chosen = await signupHere(request, env, email);
   if (!chosen) return [];
   const now = new Date().toISOString();
+  const first = !(await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(email).first());
   await env.DB.batch([
     tallyFirstLogin(env, email),
     env.DB.prepare("INSERT INTO accounts (email, salt, hash, created, updated) VALUES (?1, ?2, ?3, ?4, ?4) " +
@@ -502,6 +511,7 @@ async function turnOnSignup(request, env, email) {
     env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(await triesId(env, email)),
   ]);
+  if (first) accountMade(env);
   const { secret } = await newSession(env, email);
   return [sessionCookie(secret, LOGGED_IN_DAYS * 86400)];
 }
@@ -648,6 +658,9 @@ async function signUp(env, body) {
     env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
     tally(env, "signups"),
   ]);
+  const count = (today || 0) + 1;
+  tellOwner(env, "New sign-up", async () => "Someone signed up on campswoop.com. It becomes an account once they confirm it " +
+    `from a CampSwoop email.\n${count} sign-up${count === 1 ? "" : "s"} today`);
   return startClaim(env, email, { salt });
 }
 
@@ -785,6 +798,7 @@ async function setPassword(env, { setup, key }) {
     .bind(id, now).first("email");
   if (!email) return json({ error: EXPIRED_LINK }, 404);
   const salt = randomId(16);
+  const first = !(await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(email).first());
   await env.DB.batch([
     tallyFirstLogin(env, email),
     env.DB.prepare("INSERT INTO accounts (email, salt, hash, created, updated) VALUES (?1, ?2, ?3, ?4, ?4) " +
@@ -793,6 +807,7 @@ async function setPassword(env, { setup, key }) {
     env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(await triesId(env, email)),
   ]);
+  if (first) accountMade(env);
   return startSession(env, email);
 }
 
@@ -810,6 +825,29 @@ const tally = (env, name) => env.DB.prepare("INSERT INTO tally (name, day, count
 const tallyFirstLogin = (env, email) => env.DB.prepare("INSERT INTO tally (name, day, count) " +
   "SELECT 'logins', ?, 1 WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?) " +
   "ON CONFLICT(name, day) DO UPDATE SET count = count + 1").bind(todayEastern(), email);
+
+// A push to the owner's phone through ntfy.sh, on the topic in OWNER_NTFY_TOPIC (a Worker secret; without one, no
+// pushes): a sign-up on the site, an account made or an alert turned on. It runs after the answer (env.later), at most
+// OWNER_PUSHES_PER_DAY a day (counted in sends), and `text` never holds an email address: a topic is only as private
+// as its name, and every message passes through ntfy.sh.
+function tellOwner(env, title, text) {
+  if (!env.OWNER_NTFY_TOPIC) return;
+  env.later((async () => {
+    const pushes = await env.DB.prepare("INSERT INTO sends (day, count) VALUES (?, 1) " +
+      "ON CONFLICT(day) DO UPDATE SET count = count + 1 RETURNING count").bind(`${todayEastern()} pushes`).first("count");
+    if (pushes > OWNER_PUSHES_PER_DAY) return;
+    const last = pushes === OWNER_PUSHES_PER_DAY
+      ? `\nThat's ${OWNER_PUSHES_PER_DAY} pushes today, the most a day: the rest are on your numbers page.` : "";
+    const response = await fetch(`https://ntfy.sh/${env.OWNER_NTFY_TOPIC}`, { method: "POST", headers: { Title: title }, body: await text() + last });
+    if (!response.ok) console.log(`Push to the owner failed: ${response.status}`);
+  })().catch(error => console.log(`Push to the owner failed: ${error.message}`)));
+}
+
+// The owner's push for an address's first login, turned on from a sign-up or chosen on a page an email opened.
+const accountMade = env => tellOwner(env, "New account", async () => {
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first("n");
+  return `Someone made a CampSwoop account.\n${n} account${n === 1 ? "" : "s"} now`;
+});
 
 function cookieValue(request, name) {
   for (const part of (request.headers.get("Cookie") || "").split(";")) {
@@ -833,13 +871,11 @@ async function activeWatches(env) {
     env.DB.prepare("DELETE FROM watches WHERE status IN ('stopped', 'ended') AND updated < ?").bind(forget),
     // A sign-up on the site needs no watch: it goes after SIGNUP_DAYS, unless an email confirms the address first or a
     // watch was started from it (then it stays as long as that watch does), and browsers logged in to it go with it.
-    // Logins, logged-in browsers and links to set a password go with the address's last watch; the last two also
-    // when they expire. Wrong-password counts are kept a day.
+    // Logins stay when the address's last watch is gone (people camp a few times a year); logged-in browsers and links
+    // to set a password go when they expire. Wrong-password counts are kept a day.
     env.DB.prepare("DELETE FROM signups WHERE created < ? AND NOT EXISTS " +
       "(SELECT 1 FROM watches w WHERE w.email = signups.email AND w.signup = signups.salt)").bind(signupCutoff()),
-    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind = 'claim' AND email NOT IN (SELECT email FROM signups)) " +
-      "OR (kind <> 'claim' AND email NOT IN (SELECT email FROM watches))").bind(now),
-    env.DB.prepare("DELETE FROM accounts WHERE email NOT IN (SELECT email FROM watches)"),
+    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind = 'claim' AND email NOT IN (SELECT email FROM signups))").bind(now),
     env.DB.prepare("DELETE FROM login_tries WHERE first < ? AND (paused_until IS NULL OR paused_until < ?)")
       .bind(new Date(Date.now() - 86400e3).toISOString(), now),
   ]);
@@ -1053,7 +1089,7 @@ async function stats(url, env) {
     <div class="tip"><p class="tip-label">Last 14 days</p>${Object.keys(byDay).length ? "" : `<p class="tip-text">Nothing yet.</p>`}</div>
     ${Object.keys(byDay).length ? list(Object.entries(byDay).map(([day, n]) =>
       [dayName(day), `${several(n.signups, "sign-up")} · ${several(n.logins, "account")} made`])) : ""}
-    <p class="note">This link is the key to this page, so keep it to yourself. Accounts stay counted after they're deleted.</p>`,
+    <p class="note">This link is the key to this page, so keep it to yourself.</p>`,
     { kicker: "Owner only" });
 }
 

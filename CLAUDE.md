@@ -35,8 +35,8 @@ email, and Google won't verify another account with the owner's phone, so the de
   on the website. Security rules to keep: text from a sign-up request never goes into an email (names come
   from the booking site), confirming, stopping and Create a login take a button press (POST; Create a login
   and turning on a sign-up also check `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()`
-  forbids them), stopped or ended watches are deleted after 30 days and logins with the address's last
-  watch, the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
+  forbids them), stopped or ended watches are deleted after 30 days (logins stay: people camp a few times a
+  year), the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
   out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
   campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
   alerts or a login. A password becomes the login only after the address is proven, with no email of its
@@ -51,7 +51,9 @@ email, and Google won't verify another account with the owner's phone, so the de
   claim is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
   email opened. Changing it on the site takes the current one. The owner's numbers (accounts made, sign-ups,
   alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo; counts only,
-  from `tally`, which nothing deletes.
+  from `tally`, which nothing deletes. Each sign-up on the site, account made and alert turned on also pushes to
+  the owner's phone through ntfy.sh (`tellOwner`; the topic is the `OWNER_NTFY_TOPIC` secret and works like a
+  password): after the answer, at most 100 a day, never an email address in a push.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.

@@ -58,8 +58,8 @@ in or changing it, pause that login for 15 minutes; a browser stays logged in fo
 once per address.
 Watch sign-ups that aren't confirmed within 7 days are dropped, as are Sign Ups on the site not confirmed within
 a year (though one that started a watch stays as long as that watch does); watches end
-on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later; a
-login goes with the address's last watch.
+on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later. Logins
+stay even with no alerts left, since people camp a few times a year.
 
 Security: the confirm and stop links open a page with a button, so email scanners that open links can't
 confirm or stop anything. The campground name in an email always comes from the booking site, never from
@@ -127,7 +127,11 @@ npx wrangler d1 execute campswoop --remote --command "SELECT * FROM requested_si
    from `worker/`. `https://api.campswoop.com/stats/<that token>` then shows how many accounts have been made
    and how many people signed up on the site (all time, this week, today and the last 14 days), plus accounts,
    logged-in browsers, alerts and emails now. Counts only, never an address; the daily counts (`tally`) are
-   never deleted, so accounts stay counted after they go. A new token makes a new link and retires the old one.
+   never deleted. A new token makes a new link and retires the old one.
+7. **Owner's pushes (optional):** make a long random topic name (letters, digits, `-` and `_`; anyone who knows
+   it can read the pushes) and `npx wrangler secret put OWNER_NTFY_TOPIC` from `worker/`, then subscribe to that
+   topic in the ntfy app (server ntfy.sh). Every sign-up on the site, account made and alert turned on sends a
+   push, at most 100 a day (ntfy.sh takes 250 a day from one sender), never with an email address.
 
 To test the Worker locally, put `RESEND_API_KEY=log` and an `API_TOKEN` in `worker/.dev.vars` (emails are
 printed instead of sent), run `npx wrangler d1 execute campswoop --local --file schema.sql` and

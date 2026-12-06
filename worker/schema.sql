@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS watches (
 CREATE INDEX IF NOT EXISTS watches_by_email ON watches (email);
 CREATE INDEX IF NOT EXISTS watches_by_status ON watches (status);
 
--- Emails sent per day (Eastern time), to stay under Resend's free daily limit.
+-- Emails sent per day (Eastern time), to stay under Resend's free daily limit. Under '<day> sign-ups' the day's
+-- confirmation emails, and under '<day> pushes' its pushes to the owner's phone.
 CREATE TABLE IF NOT EXISTS sends (
   day TEXT PRIMARY KEY,
   count INTEGER NOT NULL
@@ -28,7 +29,7 @@ CREATE TABLE IF NOT EXISTS sends (
 
 -- Your alerts on campswoop.com: logged-in browsers (a cookie, 30 days), browsers logged in to a sign-up whose address
 -- isn't confirmed yet (claim: the same cookie, while the sign-up waits) and links to set a password (one use, within an
--- hour). Only SHA-256 hashes of their secrets are kept; browser and setup rows go with the address's last watch.
+-- hour). Only SHA-256 hashes of their secrets are kept; browser and setup rows go when they expire.
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,                    -- SHA-256 of the secret in the cookie or the link
   kind TEXT NOT NULL,                     -- browser, claim or setup
@@ -39,7 +40,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_by_email ON sessions (email);
 
 -- Logins for Your alerts. The browser turns the password into a key (PBKDF2, salted with the address) and sends only
--- that; this keeps a SHA-256 of the key with a random salt. Deleted with the address's last watch.
+-- that; this keeps a SHA-256 of the key with a random salt. Kept when the address's last watch is gone: people
+-- camp a few times a year.
 CREATE TABLE IF NOT EXISTS accounts (
   email TEXT PRIMARY KEY,
   salt TEXT NOT NULL,
