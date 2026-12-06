@@ -33,9 +33,11 @@ email, and Google won't verify another account with the owner's phone, so the de
   them confirmations), serves the confirm, stop and manage pages, and answers Your alerts' login API
   (`/account`). Deploy with `npx wrangler deploy` from `worker/`. CampSwoop sends two kinds of email only,
   an alert's confirmation and the alert itself (the owner's rule): everything else, logins and passwords included,
-  happens on the website. Accounts don't confirm: a watch started on the site in a browser logged in to the
-  address's account goes on at once, and its confirmation (`alertOnEmail`) only says so; without that login, the
-  confirm link starts the alert. Verifying a Sign Up turns on the watches started from it too. Security rules to keep: text from a sign-up request never goes into an email (names come
+  happens on the website. Accounts don't confirm by email: a watch started on the site in a browser logged in to
+  the address's account goes on at once, and its confirmation (`alertOnEmail`) only says so; started without that
+  login, an address with an account confirms in the app (`confirmInAppEmail` has no confirm link, only the way to
+  Your alerts, where Confirm turns it on), and one without uses the confirm link. The main page's answer is the same
+  either way, so it never says whether an address has an account. Verifying a Sign Up turns on the watches started from it too. Security rules to keep: text from a sign-up request never goes into an email (names come
   from the booking site), confirming, stopping and Create a login take a button press (POST; Create a login
   and turning on a sign-up also check `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()`
   forbids them), stopped or ended watches are deleted after 30 days (logins stay until Delete account: people camp a
