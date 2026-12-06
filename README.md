@@ -8,9 +8,9 @@ From then on CampSwoop checks every 5 minutes and emails you a link to each open
 up for your whole stay. Every alert has a link to stop it and one to see all of yours. To manage them on the
 site, **Log in** to **[Your alerts](https://campswoop.com/alerts/)** (the header's box, which becomes
 **Profile** once you're logged in) and stop, confirm or restart each one, or change the password. No login
-yet? **Sign Up** right under the login form: it logs you in at once, and your alerts show up there once you
-open the link in a CampSwoop email for that address in the same browser (Confirm my alert, or All your alerts
-in an alert) and tap Start my alerts or Turn on my login.
+yet? **Sign Up** right under the login form: it logs you in at once, and every watch you start while logged in
+shows up there straight away. Alerts started before you signed up join them once you open a link in one of their
+emails in the same browser and tap Start my alerts or Turn on my login.
 The page any CampSwoop email opens also has **Create a login**, or **Set a new password** if you forget it.
 CampSwoop only ever emails you two things: the link to confirm an alert, and the alert itself.
 
@@ -55,7 +55,8 @@ Limits: 3 watches per person, 50 active in total, stays up to 14 nights up to ab
 flood of sign-ups can't stop alerts. Ten wrong passwords for one address within 15 minutes, whether logging
 in or changing it, pause that login for 15 minutes; a browser stays logged in for 30 days, and at most 10 at
 once per address.
-Sign-ups that aren't confirmed within 7 days are dropped (watches and Sign Up on the site alike), watches end
+Sign-ups that aren't confirmed within 7 days are dropped (watches and Sign Up on the site alike, though a sign-up
+on the site that started a watch stays as long as that watch does), watches end
 on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later; a
 login goes with the address's last watch.
 
@@ -68,12 +69,14 @@ Your alerts' password never leaves the browser: it becomes a key (PBKDF2, 600,00
 salted with the address), and the Worker keeps only a SHA-256 of that key with a random salt (`accounts`).
 A password counts only once the address is proven, and CampSwoop sends no email of its own for that. Sign Up
 keeps the password waiting, as the same kind of hash, for 7 days (`signups`, one per address, the newest),
-and logs that browser in at once to a pending profile: the address, with none of its alerts and nothing to
-change (a `claim` in `sessions`); the password logs in to the same pending profile in any browser. Only a
+and logs that browser in at once, for 30 days, to a pending profile (a `claim` in `sessions`): the address and
+the watches started from it while logged in (the main page's sign-up sends the login cookie, and `watches.signup`
+keeps the sign-up's salt), which it can stop but not confirm or restart, and none of the address's other alerts.
+The password logs in to the same pending profile in any browser. Only a
 page opened from a CampSwoop email for that address (proving the inbox), in a browser logged in that way
 (proving the sign-up), turns it on: Start my alerts on a confirm page, or Turn on my login under any email's
-page, each a button press on that page. So a stranger who signs up with someone else's address gets an empty
-profile and nothing more: the owner's taps never turn on a sign-up made in another browser. Turning one on
+page, each a button press on that page. So a stranger who signs up with someone else's address sees only what
+they start themselves: the owner's taps never turn on a sign-up made in another browser. Turning one on
 replaces an older password for the address and logs out every other browser, and signing up again logs out
 the browsers of the sign-up it replaces. The other way in is Create
 a login (or Set a new password) on a page opened from a CampSwoop email: it leads to the login page with a

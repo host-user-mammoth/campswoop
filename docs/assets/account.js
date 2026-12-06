@@ -1,8 +1,8 @@
 /* CampSwoop: Your alerts (campswoop.com/alerts/), the profile. Logs in to api.campswoop.com with an email and a
    password, then lists every alert on the address with buttons to stop, confirm or restart each, and changes the
-   password. Sign Up logs this browser in at once, to a profile without alerts until a page opened from a CampSwoop
-   email, in this browser, confirms the address (CampSwoop sends no email of its own for it). The password never leaves
-   this page: it becomes a key (PBKDF2,
+   password. Sign Up logs this browser in at once, to a profile with the alerts started while logged in, until a page
+   opened from a CampSwoop email, in this browser, confirms the address and brings in the rest (CampSwoop sends no
+   email of its own for it). The password never leaves this page: it becomes a key (PBKDF2,
    600,000 rounds of SHA-256, salted with the address), and only the key is sent. A link to set a password arrives as
    #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of the address bar
    straight away. */
@@ -107,8 +107,8 @@ function loggedIn(data, { focus = false, message = "" } = {}) {
   show("view-list", { focus });
 }
 
-// A browser logged in from Sign Up, before an email has confirmed the address, gets no alerts (pending): the steps
-// to confirm it instead, and no Change password.
+// A browser logged in from Sign Up, before an email has confirmed the address (pending), lists only the alerts started
+// while logged in, says how to bring in the rest, and has no Change password.
 function render(data) {
   $("list-email").textContent = data.email;
   $("list-pending").hidden = !data.pending;
@@ -135,7 +135,7 @@ function render(data) {
     return item;
   }));
   $("alert-list").hidden = !data.alerts.length;
-  $("alert-empty").hidden = data.alerts.length > 0 || Boolean(data.pending);
+  $("alert-empty").hidden = data.alerts.length > 0;
 }
 
 function element(tag, text, className) {
@@ -191,8 +191,8 @@ for (const id of ["nav-login", "login-link"]) {
 onPlainClick("nav-profile", () => show("view-list", { focus: true }));
 
 // ---------------------------------------------------------------- Signing up
-// Nothing is emailed. Signing up logs this browser in straight away; the address's alerts show once a page opened
-// from a CampSwoop email, in this browser, confirms it.
+// Nothing is emailed. Signing up logs this browser in straight away; alerts started while logged in show at once, and
+// the address's others once a page opened from a CampSwoop email, in this browser, confirms it.
 function showSignup() {
   note("login-note");
   const typed = $("login-email").value.trim();

@@ -458,7 +458,8 @@ $("watch").addEventListener("submit", async event => {
   update();
   let result;
   try {
-    const response = await fetch(`${API}/signup`, { method: "POST", headers: { "Content-Type": "application/json" },
+    // With the login cookie: a watch started while logged in shows on Your alerts straight away.
+    const response = await fetch(`${API}/signup`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
                                                     body: JSON.stringify(data.body) });
     result = await response.json();
   } catch (error) {

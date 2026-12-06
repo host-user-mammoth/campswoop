@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS watches (
   status TEXT NOT NULL DEFAULT 'pending', -- pending (not confirmed yet), active, stopped or ended
   created TEXT NOT NULL,
   updated TEXT NOT NULL,
-  ip TEXT                                 -- salted hash of the sign-up IP, for rate limits
+  ip TEXT,                                -- salted hash of the sign-up IP, for rate limits
+  signup TEXT                             -- salt of the sign-up it was started from, logged in before the address was confirmed
 );
 CREATE INDEX IF NOT EXISTS watches_by_email ON watches (email);
 CREATE INDEX IF NOT EXISTS watches_by_status ON watches (status);

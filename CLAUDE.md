@@ -40,12 +40,14 @@ email, and Google won't verify another account with the owner's phone, so the de
   out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
   campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
   alerts or a login. A password becomes the login only after the address is proven, with no email of its
-  own: Sign Up waits in `signups` (one per address, the newest, 7 days) and logs that browser in at once to
-  a pending profile (a `claim` session: the address, none of its alerts), as its password does anywhere.
+  own: Sign Up waits in `signups` (one per address, the newest; 7 days, or as long as a watch started from it)
+  and logs that browser in at once to a pending profile (a `claim` session) listing only the watches started
+  from it while logged in (`watches.signup`; the main page's sign-up sends the cookie), as its password does
+  anywhere.
   Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
   (Start my alerts on a confirm page, or Turn on my login under any email's page). Anyone can sign up with
-  any address, so a pending profile never shows or changes alerts, and the claim is what keeps the owner's
-  taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
+  any address, so a pending profile never shows the address's other alerts and can only stop its own, and the
+  claim is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
   email opened. Changing it on the site takes the current one. The owner's numbers (accounts made, sign-ups,
   alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo; counts only,
   from `tally`, which nothing deletes.

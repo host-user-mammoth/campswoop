@@ -525,10 +525,6 @@ body[data-tab="map"] .footer { display: none; }
 /* Under Log in, "No account? Sign Up"; under Sign up, the way back. */
 .account-switch { margin: 18px 0 0; font-size: 15px; color: var(--ink-2); }
 .account-switch .link { display: inline-flex; align-items: center; min-height: 44px; margin-left: 4px; font-size: 15px; }
-/* After signing up: the two ways an email turns the login on. */
-.account-steps { margin: 0 0 30px; padding: 0; list-style: none; border-top: 1px solid var(--line); max-width: 54ch; }
-.account-steps li { padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.55; color: var(--ink-2); }
-.account-steps b { color: var(--ink); font-weight: 600; }
 .account-aside { margin: 0 0 30px; max-width: 54ch; font-size: 14px; line-height: 1.55; color: var(--ink-3); }
 .account-form .account-actions { margin-top: 4px; }
 .alert-list { list-style: none; margin: 0 0 34px; padding: 0; border-top: 1px solid var(--line); }

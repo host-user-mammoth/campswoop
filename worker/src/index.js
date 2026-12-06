@@ -21,7 +21,7 @@ const LOGGED_IN_DAYS = 30; // how long a browser stays logged in to Your alerts 
 const MAX_LOGIN_FAILURES = 10; // wrong passwords for one address within LOGIN_PAUSE_MINUTES before its logins pause
 const LOGIN_PAUSE_MINUTES = 15;
 const SESSION_COOKIE = "__Host-campswoop"; // the __Host- prefix: only ever sent to this host, over https
-const SIGNUP_DAYS = 7; // a sign-up on the site waits this long for a CampSwoop email to confirm its address
+const SIGNUP_DAYS = 7; // a sign-up on the site waits this long for an email to confirm its address, unless it starts a watch
 const PASSWORD_KEY = /^[0-9a-f]{64}$/; // what the browser sends instead of the password (account.js)
 
 // Booking links CampSwoop can watch. Keep in sync with SOURCES in alerts.py and docs/index.html.
@@ -187,12 +187,15 @@ async function signup(request, env) {
   if (watch) {
     await env.DB.prepare("UPDATE watches SET updated = ? WHERE id = ?").bind(now, watch.id).run();
   } else {
+    // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie):
+    // the watch is that sign-up's, so its profile shows it before the address is confirmed.
+    const starter = await signupHere(request, env, email);
     watch = { id: randomId(9), token: randomId(24), email, link, name, check_in: checkIn, check_out: checkOut,
               camping, length, status: "pending", created: now, updated: now, ip };
     await env.DB.prepare(
-      "INSERT INTO watches (id, token, email, link, name, check_in, check_out, camping, length, status, created, updated, ip) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(watch.id, watch.token, email, link, name, checkIn, checkOut, camping, length, "pending", now, now, ip).run();
+      "INSERT INTO watches (id, token, email, link, name, check_in, check_out, camping, length, status, created, updated, ip, signup) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(watch.id, watch.token, email, link, name, checkIn, checkOut, camping, length, "pending", now, now, ip, starter?.salt ?? null).run();
   }
   const sent = await sendEmail(env, email, confirmationEmail(env, watch));
   if (!sent.ok) {
@@ -296,7 +299,7 @@ async function confirm(request, url, env) {
     <p class="note">If a site is open right now, you'll hear from us within about 5 minutes. Sites go fast, so keep an eye on your email.</p>
     ${inboxTip(env)}
     <div class="actions">${pageButton(env.SITE, "Watch another campground")}${pageLink(manageLink(watch), "Manage your alerts")}</div>
-    ${await loginBox(request, env, watch, cookies.length > 0)}`,
+    ${await loginBox(request, env, watch, { on: cookies.length > 0 })}`,
     { kicker: "Alert confirmed" }), cookies);
 }
 
@@ -338,11 +341,11 @@ async function unsubscribe(url, env) {
 // salted with the address), so this Worker never sees a password and spends next to no time on one; it keeps a
 // SHA-256 of the key with a random salt (accounts). Logging in sets a random cookie for LOGGED_IN_DAYS, stored only
 // as a hash (sessions). CampSwoop sends only two kinds of email, the confirm link and the alerts, and those prove an
-// address. Sign Up on the site logs the browser in at once, to a profile without the address's alerts (a claim
-// session; the password waits in signups), until a page opened from one of those emails, in a browser logged in that
-// way, confirms the address and makes the password its login. Any of those pages also offers Create a login or Set a
-// new password. Logged in, the password can be changed on the site with the current one. Logins and sessions go
-// with the address's last watch.
+// address. Sign Up on the site logs the browser in at once (a claim session; the password waits in signups), to a
+// profile with the alerts started from it on campswoop.com and none of the address's others, until a page opened from
+// one of those emails, in a browser logged in that way, confirms the address and makes the password its login. Any of
+// those pages also offers Create a login or Set a new password. Logged in, the password can be changed on the site
+// with the current one. Logins and sessions go with the address's last watch.
 
 async function manage(request, url, env) {
   const watch = await findWatch(env, url.searchParams);
@@ -376,10 +379,14 @@ async function alertList(request, env, watch) {
       <span>${esc(describeStay(w))} · ${esc(rig(w))}</span>${label ? `<em>${label}</em>` : ""}</div>
       ${buttons.length ? `<div class="row-actions">${buttons.join("")}</div>` : ""}</li>`;
   }).join("");
+  // In a browser logged in to a sign-up for the address, turning that login on is what the page was opened for: first.
+  const here = await signupHere(request, env, watch.email);
+  const box = await loginBox(request, env, watch, { here });
   return page(env, "Your Alerts", `<p class="lead">For ${esc(watch.email)}</p>
+    ${here ? box : ""}
     ${items ? `<ul class="alerts">${items}</ul>` : `<p class="note">No alerts right now.</p>`}
     <div class="actions">${pageButton(env.SITE, "Watch another campground")}</div>
-    ${await loginBox(request, env, watch)}`, { kicker: "Your alerts" });
+    ${here ? "" : box}`, { kicker: "Your alerts" });
 }
 
 // Restart a stopped alert from the list, if its stay hasn't begun. The checker forgot it when it stopped, so it
@@ -419,11 +426,11 @@ const TURN_ON_PROBLEMS = {
 // Under the pages opened from an email, which prove the address already. In the browser that signed up on
 // campswoop.com, a tap turns that login on (or it just did: `on`); a browser logged in to the address goes to its
 // profile. Otherwise a button makes a login for Your alerts without another email, or sets a new password for one.
-async function loginBox(request, env, watch, on = false) {
+async function loginBox(request, env, watch, { on = false, here: known } = {}) {
   const site = esc(env.SITE);
   const [has, here, login] = on ? [] : await Promise.all([
     env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE email = ?").bind(watch.email).first("ok"),
-    signupHere(request, env, watch.email),
+    known === undefined ? signupHere(request, env, watch.email) : known,
     session(request, env),
   ]);
   if (here) {
@@ -457,14 +464,24 @@ async function createLogin(request, env) {
   return seeOther(`${env.SITE}/alerts/#setup=${await newSetupLink(env, watch.email)}`);
 }
 
-// The sign-up waiting for an address that this browser is logged in to: its login cookie names a claim session for
-// the address (from signing up, or logging in with that sign-up's password).
-async function signupHere(request, env, email) {
+// A sign-up waits SIGNUP_DAYS for an email to confirm its address, or for as long as a watch started from it is kept
+// (activeWatches drops it after that). For a signups row `u`, bound to signupCutoff().
+const KEPT_SIGNUP = "(u.created > ? OR EXISTS (SELECT 1 FROM watches w WHERE w.email = u.email AND w.signup = u.salt))";
+
+// The sign-up this browser is logged in to, if any: its login cookie names a claim session (from signing up, or
+// logging in with that sign-up's password). Its address, when the login ends, and the sign-up's salt and hash.
+async function claimHere(request, env) {
   const secret = cookieValue(request, SESSION_COOKIE);
   if (!/^[\w-]{20,64}$/.test(secret)) return null;
-  return env.DB.prepare("SELECT u.salt, u.hash FROM sessions s JOIN signups u ON u.email = s.email " +
-    "WHERE s.id = ? AND s.kind = 'claim' AND s.email = ? AND s.expires > ? AND u.created > ?")
-    .bind(await sha256(secret), email, new Date().toISOString(), signupCutoff()).first();
+  return env.DB.prepare("SELECT s.email, s.expires, u.salt, u.hash FROM sessions s JOIN signups u ON u.email = s.email " +
+    `WHERE s.id = ? AND s.kind = 'claim' AND s.expires > ? AND ${KEPT_SIGNUP}`)
+    .bind(await sha256(secret), new Date().toISOString(), signupCutoff()).first();
+}
+
+// The sign-up waiting for this address, when this browser is logged in to it.
+async function signupHere(request, env, email) {
+  const claim = await claimHere(request, env);
+  return claim && claim.email === email ? claim : null;
 }
 
 // A page opened from a CampSwoop email proves the address, and the cookie proves this browser is logged in to that
@@ -551,26 +568,40 @@ async function session(request, env) {
 }
 
 // Not being logged in is an ordinary answer here (the page shows the login form), not an error. A browser logged in to
-// a sign-up whose address isn't confirmed yet gets its address and no alerts (pending), whatever the address has.
+// a sign-up whose address isn't confirmed yet gets its address and the alerts started from it (pending).
 async function currentAccount(request, env) {
   const login = await session(request, env);
   if (login) return json(await accountData(env, login));
-  const secret = cookieValue(request, SESSION_COOKIE);
-  const claim = /^[\w-]{20,64}$/.test(secret) && await env.DB.prepare(
-    "SELECT s.email, s.expires FROM sessions s JOIN signups u ON u.email = s.email " +
-    "WHERE s.id = ? AND s.kind = 'claim' AND s.expires > ? AND u.created > ?")
-    .bind(await sha256(secret), new Date().toISOString(), signupCutoff()).first();
-  return json(claim ? pendingData(claim) : { email: null });
+  const claim = await claimHere(request, env);
+  return json(claim ? await pendingData(env, claim) : { email: null });
 }
-
-const pendingData = ({ email, expires }) => ({ email, expires, pending: true, alerts: [] });
 
 // What Your alerts shows: the address, when its login ends, and each alert as the list on /manage has it.
 async function accountData(env, { email, expires }) {
   const { results } = await env.DB.prepare(
     "SELECT * FROM watches WHERE email = ? ORDER BY status IN ('stopped', 'ended'), check_in, created").bind(email).all();
   const today = todayEastern();
-  return { email, expires, alerts: results.map(w => ({ id: w.id, name: displayName(w.name), stay: describeStay(w), rig: rig(w), ...watchState(w, today) })) };
+  return { email, expires, alerts: results.map(w => alertItem(w, today)) };
+}
+
+// Logged in to a sign-up (pending): only the alerts started from it on campswoop.com, none of the address's others,
+// until an email confirms the address. A stranger who signs up with someone's address sees only what they started.
+async function pendingData(env, { email, expires, salt }) {
+  const { results } = await env.DB.prepare("SELECT * FROM watches WHERE email = ? AND signup = ? " +
+    "ORDER BY status IN ('stopped', 'ended'), check_in, created").bind(email, salt).all();
+  const today = todayEastern();
+  return { email, expires, pending: true, alerts: results.map(w => alertItem(w, today, true)) };
+}
+
+// One alert on Your alerts. Before the address is confirmed (pending) the only button is Stop: confirming takes the
+// email, and restarting would skip it.
+function alertItem(w, today, pending = false) {
+  const state = watchState(w, today);
+  if (pending) {
+    if (w.status === "pending") state.label = "Confirm it from the email we sent";
+    state.actions = state.live ? ["stop"] : [];
+  }
+  return { id: w.id, name: displayName(w.name), stay: describeStay(w), rig: rig(w), ...state };
 }
 
 async function logIn(env, body) {
@@ -582,11 +613,12 @@ async function logIn(env, body) {
     await env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(tries).run();
     return startSession(env, email);
   }
-  // The password of a sign-up waiting for its address to be confirmed logs in to that sign-up: the address and no
-  // alerts. Only whoever chose that password gets in, and it tells them nothing about the address. It doesn't clear
-  // the wrong-password count, which would let a stranger's own sign-up reset the pause on someone's address.
+  // The password of a sign-up waiting for its address to be confirmed logs in to that sign-up: the address and the
+  // alerts started from it. Only whoever chose that password gets in, and it tells them nothing else about the address.
+  // It doesn't clear the wrong-password count, which would let a stranger's own sign-up reset the pause on someone's
+  // address.
   const waiting = await waitingSignup(env, email, key);
-  if (waiting) return startClaim(env, email, waiting.created);
+  if (waiting) return startClaim(env, email, waiting);
   // A wrong password and an address without a login get the same answer and both count toward the pause, so neither
   // tells anyone whether the address uses CampSwoop.
   if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
@@ -595,10 +627,10 @@ async function logIn(env, body) {
 
 // Sign Up on Your alerts: an address and the key the browser made from a password. CampSwoop emails only confirm links
 // and alerts, so nothing is sent. The password waits (signups) and this browser is logged in to it at once (a claim
-// session), seeing the address and none of its alerts. A page opened from one of CampSwoop's emails, in a browser
-// logged in that way, proves the address and makes the password its login (turnOnSignup). A stranger who signs up
-// with someone else's address gets an empty profile and nothing more. A new sign-up for an address replaces the one
-// waiting (logging out browsers logged in to that one), and the answer is the same for every address.
+// session), seeing the address and the alerts started from it, none yet. A page opened from one of CampSwoop's emails,
+// in a browser logged in that way, proves the address and makes the password its login (turnOnSignup). A stranger who
+// signs up with someone else's address sees only what they start themselves. A new sign-up for an address replaces
+// the one waiting (logging out browsers logged in to that one), and the answer is the same for every address.
 async function signUp(env, body) {
   const email = cleanEmail(body.email), key = body.key;
   if (!validEmail(email)) return json({ error: "That email address doesn't look right." }, 400);
@@ -610,21 +642,21 @@ async function signUp(env, body) {
     env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
     tally(env, "signups"),
   ]);
-  return startClaim(env, email, now);
+  return startClaim(env, email, { salt });
 }
 
 // The sign-up waiting for an address, when the key is its password.
 async function waitingSignup(env, email, key) {
-  const chosen = await env.DB.prepare("SELECT salt, hash, created FROM signups WHERE email = ? AND created > ?").bind(email, signupCutoff()).first();
+  const chosen = await env.DB.prepare(`SELECT u.salt, u.hash FROM signups u WHERE u.email = ? AND ${KEPT_SIGNUP}`)
+    .bind(email, signupCutoff()).first();
   return chosen && safeEqual(await sha256(`${chosen.salt}:${key}`), chosen.hash) ? chosen : null;
 }
 
-// Logs this browser in to a waiting sign-up, until the sign-up itself would be dropped.
-async function startClaim(env, email, created) {
-  const expires = new Date(Date.parse(created) + SIGNUP_DAYS * 86400e3);
-  const login = await newSession(env, email, { kind: "claim", expires });
-  const response = json(pendingData({ email, expires: login.expires }));
-  response.headers.set("Set-Cookie", sessionCookie(login.secret, Math.max(0, Math.floor((+expires - Date.now()) / 1000))));
+// Logs this browser in to a waiting sign-up for LOGGED_IN_DAYS, as long as the sign-up is kept.
+async function startClaim(env, email, signup) {
+  const login = await newSession(env, email, { kind: "claim" });
+  const response = json(await pendingData(env, { email, expires: login.expires, salt: signup.salt }));
+  response.headers.set("Set-Cookie", sessionCookie(login.secret, LOGGED_IN_DAYS * 86400));
   return response;
 }
 
@@ -683,7 +715,7 @@ async function logOut(request, env) {
 // is now.
 async function changeAlert(request, env, { id, action }) {
   const login = await session(request, env);
-  if (!login) return json({ email: null, error: "Your login has ended. Log in again." }, 401);
+  if (!login) return changePendingAlert(request, env, { id, action });
   const watch = typeof id === "string" && await env.DB.prepare("SELECT * FROM watches WHERE id = ? AND email = ?").bind(id, login.email).first();
   let problem = "";
   if (watch && watchState(watch).actions.includes(action)) {
@@ -692,6 +724,16 @@ async function changeAlert(request, env, { id, action }) {
   }
   const data = await accountData(env, login);
   return problem ? json({ ...data, error: problem }, 409) : json(data);
+}
+
+// The same, logged in to a sign-up: Stop, on an alert started from it.
+async function changePendingAlert(request, env, { id, action }) {
+  const claim = await claimHere(request, env);
+  if (!claim) return json({ email: null, error: "Your login has ended. Log in again." }, 401);
+  const watch = typeof id === "string" && await env.DB.prepare("SELECT * FROM watches WHERE id = ? AND email = ? AND signup = ?")
+    .bind(id, claim.email, claim.salt).first();
+  if (watch && action === "stop" && alertItem(watch, todayEastern(), true).actions.includes("stop")) await setStatus(env, watch.id, "stopped");
+  return json(await pendingData(env, claim));
 }
 
 // Change password on Your alerts, logged in: the current password first, so a browser someone else left logged in
@@ -783,12 +825,15 @@ async function activeWatches(env) {
     env.DB.prepare("UPDATE watches SET status = 'ended', updated = ? WHERE status = 'pending' AND created < ?").bind(now, cutoff),
     // Nobody needs a finished watch's address: delete the whole row FORGET_DAYS after it stopped or ended.
     env.DB.prepare("DELETE FROM watches WHERE status IN ('stopped', 'ended') AND updated < ?").bind(forget),
+    // A sign-up on the site needs no watch: it goes after SIGNUP_DAYS, unless an email confirms the address first or a
+    // watch was started from it (then it stays as long as that watch does), and browsers logged in to it go with it.
     // Logins, logged-in browsers and links to set a password go with the address's last watch; the last two also
-    // when they expire. A sign-up on the site needs no watch: it, and the browsers logged in to it, go after
-    // SIGNUP_DAYS unless an email confirms the address first. Wrong-password counts are kept a day.
-    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind <> 'claim' AND email NOT IN (SELECT email FROM watches))").bind(now),
+    // when they expire. Wrong-password counts are kept a day.
+    env.DB.prepare("DELETE FROM signups WHERE created < ? AND NOT EXISTS " +
+      "(SELECT 1 FROM watches w WHERE w.email = signups.email AND w.signup = signups.salt)").bind(signupCutoff()),
+    env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind = 'claim' AND email NOT IN (SELECT email FROM signups)) " +
+      "OR (kind <> 'claim' AND email NOT IN (SELECT email FROM watches))").bind(now),
     env.DB.prepare("DELETE FROM accounts WHERE email NOT IN (SELECT email FROM watches)"),
-    env.DB.prepare("DELETE FROM signups WHERE created < ?").bind(signupCutoff()),
     env.DB.prepare("DELETE FROM login_tries WHERE first < ? AND (paused_until IS NULL OR paused_until < ?)")
       .bind(new Date(Date.now() - 86400e3).toISOString(), now),
   ]);
@@ -973,7 +1018,7 @@ async function stats(url, env) {
       "SUM(CASE WHEN day = ?2 THEN count ELSE 0 END) AS today, MIN(day) AS since FROM tally GROUP BY name").bind(easternDay(-6), today),
     env.DB.prepare("SELECT day, name, count FROM tally WHERE day >= ? ORDER BY day DESC").bind(easternDay(-13)),
     env.DB.prepare("SELECT COUNT(*) AS n FROM accounts"),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM signups WHERE created > ?").bind(signupCutoff()),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM signups u WHERE ${KEPT_SIGNUP}`).bind(signupCutoff()),
     env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE kind = 'browser' AND expires > ?").bind(now),
     env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN status = 'active' THEN email END) AS people, " +
       "SUM(status = 'active') AS active, SUM(status = 'pending') AS pending FROM watches"),
@@ -1081,6 +1126,7 @@ function page(env, title, body, { kicker = "", status = 200 } = {}) {
   .alerts .past em { color: var(--ink-3); }
   .login { margin: 40px 0 0; }
   .login .actions { margin-top: 18px; }
+  .login + .alerts, .login + .note { margin-top: 32px; }
   button.link { padding: 0; border: 0; background: none; font: inherit; font-size: 15px; cursor: pointer; }
   @media (min-width: 560px) {
     .facts div { grid-template-columns: 132px 1fr; gap: 16px; }
@@ -1178,11 +1224,12 @@ function safeEqual(a, b) {
 }
 
 function corsHeaders(request, env) {
-  // The site itself, with or without www, and over http until GitHub Pages enforces https.
+  // The site itself, with or without www, and over http until GitHub Pages enforces https. Its sign-up sends the login
+  // cookie (a watch started while logged in to a sign-up is that sign-up's), so it may send credentials.
   const origin = request.headers.get("Origin") || "";
   const host = new URL(env.SITE).host;
   const allowed = ["https", "http"].flatMap(scheme => [`${scheme}://${host}`, `${scheme}://www.${host}`]);
-  return allowed.includes(origin) ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {};
+  return allowed.includes(origin) ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true", Vary: "Origin" } : {};
 }
 
 function withCors(response, request, env, headers = corsHeaders(request, env)) {
