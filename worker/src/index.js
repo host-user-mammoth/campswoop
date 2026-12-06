@@ -155,11 +155,19 @@ async function signup(request, env) {
   const now = new Date().toISOString();
   const ago = ms => new Date(Date.now() - ms).toISOString();
   const { results: mine } = await env.DB.prepare(
-    "SELECT * FROM watches WHERE email = ? AND status IN ('pending', 'active')").bind(email).all();
-  const same = mine.find(w => w.link === link && w.check_in === checkIn && w.check_out === checkOut
-                           && w.camping === camping && w.length === length);
+    "SELECT * FROM watches WHERE email = ? AND status IN ('pending', 'active') ORDER BY created, id").bind(email).all();
+  // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie): a
+  // new watch is that sign-up's, so its profile shows it before the address is confirmed, and the confirm link opened
+  // in this browser verifies the address too, so the answer says where to open it. A stay the address already watches
+  // without the sign-up (started before it, say) gets the sign-up's own copy all the same, with its own confirm link:
+  // one more email, but the profile shows it, and confirming it turns on the address's one watch for the stay rather
+  // than a second (turnOn), so alerts still come once. The answer is the one a new stay gets, so it never tells a
+  // sign-up what else the address watches.
+  const starter = await signupHere(request, env, email);
+  const twins = mine.filter(w => sameStay(w, { link, check_in: checkIn, check_out: checkOut, camping, length }));
+  const same = starter ? twins.find(w => w.signup === starter.salt) : twins.find(w => w.status === "active") || twins[0];
   if (same && same.status === "active") {
-    return json({ ok: true, message: `You're already watching ${same.name} for those dates.` });
+    return json({ ok: true, message: `You're already watching ${displayName(same.name)} for those dates.` });
   }
   const [byIp, byEmail, active] = (await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE ip = ? AND created > ?").bind(ip, ago(3600e3)),
@@ -169,17 +177,13 @@ async function signup(request, env) {
   if (byIp >= MAX_SIGNUPS_PER_IP_PER_HOUR || byEmail >= MAX_SIGNUPS_PER_EMAIL_PER_DAY) {
     return json({ error: "That's a lot of sign-ups in a short time. Try again later." }, 429);
   }
-  if (!same && mine.length >= MAX_WATCHES_PER_PERSON) {
+  if (!twins.length && new Set(mine.map(stayKey)).size >= MAX_WATCHES_PER_PERSON) { // stays: a copy of one is the same stay
     return json({ error: `You can watch up to ${MAX_WATCHES_PER_PERSON} stays at a time. Stop one first: log in to Your alerts, or use the link in any CampSwoop email.` }, 400);
   }
   if (active >= MAX_ACTIVE_WATCHES) return json({ error: "CampSwoop is full right now. Please try again in a few days." }, 503);
 
   let watch = same;
   const lastSent = same && same.updated;
-  // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie): a
-  // new watch is that sign-up's, so its profile shows it before the address is confirmed, and the confirm link opened
-  // in this browser verifies the address too, so the answer says where to open it.
-  const starter = await signupHere(request, env, email);
   const here = "Open it in this browser and tap Start my alerts: that also verifies your email and turns your account on.";
   // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes.
   if (watch && watch.updated > ago(600e3)) {
@@ -290,23 +294,27 @@ async function confirm(request, url, env) {
       <div class="actions">${postForm("/confirm", watch, "Start my alerts")}</div>`, { kicker: "Confirm your alert" });
   }
   const fromList = request.method === "POST" && params.get("back");
-  let cookies = [];
+  let cookies = [], shown = watch;
   if (watch.status === "pending") {
-    if (await turnOn(env, watch)) return fullPage(env);
-    // The email proves the address and the sign-up cookie the browser, when the press comes from this page itself.
+    // The email proves the address and the sign-up cookie the browser, when the press comes from this page itself:
+    // then the tap verifies that sign-up, so its copy of a stay the address already watches can go (turnOn).
+    const from = fromHere(request) ? await signupHere(request, env, watch.email) : null;
+    const { problem, on } = await turnOn(env, watch, { from });
+    if (problem) return fullPage(env);
+    shown = on; // the address's one watch for the stay, which may be an older one than this link's
     if (fromHere(request)) cookies = await turnOnSignup(request, env, watch.email);
   } else if (watch.status !== "active" && !fromList) {
     return page(env, "This Alert Has Ended", `<p class="lead">Alerts for this stay have ended.</p>${facts(watch)}
       <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Alert ended" });
   }
-  if (fromList) return withCookies(goBack(watch), cookies);
+  if (fromList) return withCookies(goBack(shown), cookies);
   return withCookies(page(env, "You're All Set", `
     <p class="lead">We'll email you the moment one site is free for every night of your stay.</p>
-    ${facts(watch)}
+    ${facts(shown)}
     <p class="note">If a site is open right now, you'll hear from us within about 5 minutes. Sites go fast, so keep an eye on your email.</p>
     ${inboxTip(env)}
-    <div class="actions">${pageButton(env.SITE, "Watch another campground")}${pageLink(manageLink(watch), "Manage your alerts")}</div>
-    ${await loginBox(request, env, watch, { on: cookies.length > 0 })}`,
+    <div class="actions">${pageButton(env.SITE, "Watch another campground")}${pageLink(manageLink(shown), "Manage your alerts")}</div>
+    ${await loginBox(request, env, shown, { on: cookies.length > 0 })}`,
     { kicker: "Alert confirmed" }), cookies);
 }
 
@@ -403,32 +411,54 @@ async function restart(request, env) {
   const watch = await findWatch(env, new URLSearchParams(await request.text()));
   if (!watch) return notFoundPage(env);
   if (watchState(watch).actions.includes("restart")) {
-    const problem = await turnOn(env, watch);
+    const { problem, on } = await turnOn(env, watch);
     if (problem === "yours") {
       return page(env, "Stop One First", `<p class="lead">${TURN_ON_PROBLEMS.yours}</p>
         ${facts(watch)}<div class="actions">${pageButton(manageLink(watch), "Back to your alerts")}</div>`, { kicker: "Too many alerts", status: 409 });
     }
     if (problem) return fullPage(env);
+    return goBack(on); // another watch for the stay that's on already stays the one, and this one goes
   }
   return goBack(watch);
 }
 
-// Starts a pending or stopped watch, within the limits: everyone's total, and for a stopped one the person's own
-// (a pending one already counts toward that). Names the limit in the way ("yours" or "full"), or "" once it's on.
-async function turnOn(env, watch) {
-  const [mine, active] = (await env.DB.batch([
-    env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND status IN ('pending', 'active')").bind(watch.email),
+// Starts a pending or stopped watch, within the limits: everyone's total, and for a stopped one the person's own stays
+// (a pending one already counts toward those). An address watches a stay once, so alerts come once: when it has other
+// live watches for the same stay (a sign-up's copy, see signup), the one that's on stays the one, or else the oldest
+// waiting one turns on, and the copies go. A waiting sign-up's copy stays, though, unless the tap is in that sign-up's
+// browser (from: its claim, which the tap then verifies): that browser still verifies with its link. Returns the limit
+// in the way as problem ("yours" or "full", else ""), and the address's watch for the stay that's on now as on.
+async function turnOn(env, watch, { from = null } = {}) {
+  const [{ results: others }, { results: [{ n: active }] }] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM watches WHERE email = ? AND id != ? AND status IN ('pending', 'active') ORDER BY created, id")
+      .bind(watch.email, watch.id),
     env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE status = 'active'"),
-  ])).map(result => result.results[0].n);
-  if (watch.status !== "pending" && mine >= MAX_WATCHES_PER_PERSON) return "yours";
-  if (active >= MAX_ACTIVE_WATCHES) return "full";
-  await setStatus(env, watch.id, "active");
-  if (watch.status === "pending") {
-    tellOwner(env, "New alert", async () =>
-      `${displayName(watch.name)}\n${describeStay(watch)}\n${active + 1} of ${MAX_ACTIVE_WATCHES} alerts on now`);
+  ]);
+  const twins = others.filter(w => sameStay(w, watch));
+  const one = twins.find(w => w.status === "active")
+    || (watch.status === "pending" && twins[0] && twins[0].created < watch.created ? twins[0] : watch);
+  if (one.status !== "active") {
+    const stays = new Set(others.filter(w => !sameStay(w, watch)).map(stayKey)).size;
+    if (one.status !== "pending" && stays >= MAX_WATCHES_PER_PERSON) return { problem: "yours" };
+    if (active >= MAX_ACTIVE_WATCHES) return { problem: "full" };
+    await setStatus(env, one.id, "active");
+    if (one.status === "pending") {
+      tellOwner(env, "New alert", async () =>
+        `${displayName(one.name)}\n${describeStay(one)}\n${active + 1} of ${MAX_ACTIVE_WATCHES} alerts on now`);
+    }
   }
-  return "";
+  for (const copy of [watch, ...twins.filter(w => w.status === "pending")]) {
+    if (copy.id === one.id) continue;
+    const kept = copy.status === "pending" && copy.signup && copy.signup !== from?.salt && await env.DB.prepare(
+      "SELECT 1 AS ok FROM signups WHERE email = ? AND salt = ?").bind(copy.email, copy.signup).first("ok");
+    if (!kept) await env.DB.prepare("DELETE FROM watches WHERE id = ?").bind(copy.id).run();
+  }
+  return { problem: "", on: { ...one, status: "active" } };
 }
+
+// One stay: the same campground, dates and site. An address has one watch on for each.
+const stayKey = w => [w.link, w.check_in, w.check_out, w.camping, w.length].join("|");
+const sameStay = (a, b) => stayKey(a) === stayKey(b);
 
 const TURN_ON_PROBLEMS = {
   yours: `You can watch up to ${MAX_WATCHES_PER_PERSON} stays at a time. Stop one, then restart this one.`,
@@ -513,6 +543,10 @@ async function turnOnSignup(request, env, email) {
     env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind IN ('browser', 'claim', 'setup')").bind(email),
     env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(await triesId(env, email)),
+    // Its waiting copies of stays the address has on already go: the profile shows the address's own from now on.
+    env.DB.prepare("DELETE FROM watches WHERE email = ?1 AND signup = ?2 AND status = 'pending' AND EXISTS (SELECT 1 FROM watches t " +
+      "WHERE t.email = ?1 AND t.status = 'active' AND t.link = watches.link AND t.check_in = watches.check_in " +
+      "AND t.check_out = watches.check_out AND t.camping = watches.camping AND t.length = watches.length)").bind(email, chosen.salt),
   ]);
   if (first) accountMade(env);
   const { secret } = await newSession(env, email);
@@ -745,7 +779,7 @@ async function changeAlert(request, env, { id, action }) {
   let problem = "";
   if (watch && alertItem(watch, todayEastern()).actions.includes(action)) {
     if (action === "stop") await setStatus(env, watch.id, "stopped");
-    else problem = TURN_ON_PROBLEMS[await turnOn(env, watch)] || "";
+    else problem = TURN_ON_PROBLEMS[(await turnOn(env, watch)).problem] || "";
   }
   const data = await accountData(env, login);
   return problem ? json({ ...data, error: problem }, 409) : json(data);

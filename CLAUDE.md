@@ -46,7 +46,9 @@ email, and Google won't verify another account with the owner's phone, so the de
   at most 200 a day from everyone, so a flood can't fill D1's 500 MB) and logs that browser in at once to a
   pending profile (a `claim` session) listing only the watches started
   from it while logged in (`watches.signup`; the main page's sign-up sends the cookie), as its password does
-  anywhere.
+  anywhere. A stay the address already watches, started again there (people find the login later), gets the
+  sign-up's own copy and one more confirm email; an address never has two watches on for one stay, so confirming
+  the copy turns on the older watch and the copy goes (`turnOn`), and alerts still come once.
   Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
   (Start my alerts on a confirm page, or Turn on my login under any email's page). The pending profile says so first,
   in a Verify your email box naming which email (a watch to start, the confirm link that's out, or that link again

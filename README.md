@@ -76,6 +76,10 @@ keeps the password waiting, as the same kind of hash, for a year (`signups`, one
 and logs that browser in at once, for 30 days, to a pending profile (a `claim` in `sessions`): the address and
 the watches started from it while logged in (the main page's sign-up sends the login cookie, and `watches.signup`
 keeps the sign-up's salt), which it can stop but not confirm or restart, and none of the address's other alerts.
+A stay the address already watches, started again while logged in to the sign-up, becomes the sign-up's own copy
+with its own confirm link (one more email). An address never has two watches on for the same stay: confirming
+the copy turns on the older watch instead and the copy goes, so each opening is still one email. Tapped in another
+browser, the copy waits for the sign-up's browser to verify with it.
 The password logs in to the same pending profile in any browser. Only a
 page opened from a CampSwoop email for that address (proving the inbox), in a browser logged in that way
 (proving the sign-up), turns it on: Start my alerts on a confirm page, or Turn on my login under any email's
