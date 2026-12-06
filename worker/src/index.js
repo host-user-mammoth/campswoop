@@ -21,7 +21,8 @@ const LOGGED_IN_DAYS = 30; // how long a browser stays logged in to Your alerts 
 const MAX_LOGIN_FAILURES = 10; // wrong passwords for one address within LOGIN_PAUSE_MINUTES before its logins pause
 const LOGIN_PAUSE_MINUTES = 15;
 const SESSION_COOKIE = "__Host-campswoop"; // the __Host- prefix: only ever sent to this host, over https
-const SIGNUP_DAYS = 7; // a sign-up on the site waits this long for an email to confirm its address, unless it starts a watch
+const SIGNUP_DAYS = 365; // a sign-up on the site waits this long for an email to confirm its address, unless it starts a watch
+const MAX_SITE_SIGNUPS_PER_DAY = 200; // Sign Ups on the site a day, from everyone: kept a year, a flood of them could fill the database
 const PASSWORD_KEY = /^[0-9a-f]{64}$/; // what the browser sends instead of the password (account.js)
 
 // Booking links CampSwoop can watch. Keep in sync with SOURCES in alerts.py and docs/index.html.
@@ -635,6 +636,11 @@ async function signUp(env, body) {
   const email = cleanEmail(body.email), key = body.key;
   if (!validEmail(email)) return json({ error: "That email address doesn't look right." }, 400);
   if (typeof key !== "string" || !PASSWORD_KEY.test(key)) return json({ error: RELOAD }, 400);
+  const today = await env.DB.prepare("SELECT count FROM tally WHERE name = 'signups' AND day = ?").bind(todayEastern()).first("count");
+  if (today >= MAX_SITE_SIGNUPS_PER_DAY) {
+    console.log(`Daily Sign Up limit reached (${MAX_SITE_SIGNUPS_PER_DAY})`);
+    return json({ error: "CampSwoop has taken all the sign-ups it can today. Please try again tomorrow." }, 429);
+  }
   const salt = randomId(16), now = new Date().toISOString();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO signups (email, salt, hash, created) VALUES (?1, ?2, ?3, ?4) " +

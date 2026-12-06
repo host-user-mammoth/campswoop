@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS requested_sites (
 
 -- Sign Up on campswoop.com: the password, as a salted SHA-256 of the browser's key. Signing up logs the browser in
 -- to it (a claim session) without the address's alerts; a page opened from a CampSwoop email in such a browser
--- confirms the address and makes it the login. One per address, the newest; dropped after 7 days.
+-- confirms the address and makes it the login. One per address, the newest; kept a year, longer while a watch
+-- started from it is kept.
 CREATE TABLE IF NOT EXISTS signups (
   email TEXT PRIMARY KEY,
   salt TEXT NOT NULL,
@@ -73,7 +74,8 @@ CREATE TABLE IF NOT EXISTS signups (
 );
 
 -- Running counts for the owner's stats page (/stats/<STATS_TOKEN>), by name and day (Eastern time): signups (Sign Up
--- on the site) and logins (an address's first login). Never deleted, so they count everything ever made.
+-- on the site; today's also caps Sign Up at MAX_SITE_SIGNUPS_PER_DAY) and logins (an address's first login). Never
+-- deleted, so they count everything ever made.
 CREATE TABLE IF NOT EXISTS tally (
   name TEXT NOT NULL,
   day TEXT NOT NULL,

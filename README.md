@@ -52,11 +52,12 @@ draggable map sheet, safe-area padding for the installed app, and no sticky hove
 Limits: 3 watches per person, 50 active in total, stays up to 14 nights up to about a year ahead,
 10 sign-ups per hour and 30 requests a minute from one internet address, 6 alerts per watch per day, and
 90 emails a day overall (Resend's free plan allows 100), of which at most 60 are confirmation emails, so a
-flood of sign-ups can't stop alerts. Ten wrong passwords for one address within 15 minutes, whether logging
+flood of sign-ups can't stop alerts. Sign Up on the site takes at most 200 a day from everyone, so a flood of
+those can't fill the database in the year they're kept. Ten wrong passwords for one address within 15 minutes, whether logging
 in or changing it, pause that login for 15 minutes; a browser stays logged in for 30 days, and at most 10 at
 once per address.
-Sign-ups that aren't confirmed within 7 days are dropped (watches and Sign Up on the site alike, though a sign-up
-on the site that started a watch stays as long as that watch does), watches end
+Watch sign-ups that aren't confirmed within 7 days are dropped, as are Sign Ups on the site not confirmed within
+a year (though one that started a watch stays as long as that watch does); watches end
 on their check-in date, and stopped or ended watches are deleted, email address and all, 30 days later; a
 login goes with the address's last watch.
 
@@ -68,7 +69,7 @@ junk mail that claims to come from campswoop.com but wasn't sent through CampSwo
 Your alerts' password never leaves the browser: it becomes a key (PBKDF2, 600,000 rounds of SHA-256,
 salted with the address), and the Worker keeps only a SHA-256 of that key with a random salt (`accounts`).
 A password counts only once the address is proven, and CampSwoop sends no email of its own for that. Sign Up
-keeps the password waiting, as the same kind of hash, for 7 days (`signups`, one per address, the newest),
+keeps the password waiting, as the same kind of hash, for a year (`signups`, one per address, the newest),
 and logs that browser in at once, for 30 days, to a pending profile (a `claim` in `sessions`): the address and
 the watches started from it while logged in (the main page's sign-up sends the login cookie, and `watches.signup`
 keeps the sign-up's salt), which it can stop but not confirm or restart, and none of the address's other alerts.

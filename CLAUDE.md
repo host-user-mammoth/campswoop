@@ -40,8 +40,9 @@ email, and Google won't verify another account with the owner's phone, so the de
   out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
   campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
   alerts or a login. A password becomes the login only after the address is proven, with no email of its
-  own: Sign Up waits in `signups` (one per address, the newest; 7 days, or as long as a watch started from it)
-  and logs that browser in at once to a pending profile (a `claim` session) listing only the watches started
+  own: Sign Up waits in `signups` (one per address, the newest; a year, or as long as a watch started from it;
+  at most 200 a day from everyone, so a flood can't fill D1's 500 MB) and logs that browser in at once to a
+  pending profile (a `claim` session) listing only the watches started
   from it while logged in (`watches.signup`; the main page's sign-up sends the cookie), as its password does
   anywhere.
   Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
