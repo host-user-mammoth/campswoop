@@ -132,10 +132,11 @@ npx wrangler d1 execute campswoop --remote --command "SELECT * FROM requested_si
    and how many people signed up on the site (all time, this week, today and the last 14 days), plus accounts,
    logged-in browsers, alerts and emails now. Counts only, never an address; the daily counts (`tally`) are
    never deleted. A new token makes a new link and retires the old one.
-7. **Owner's pushes (optional):** make a long random topic name (letters, digits, `-` and `_`; anyone who knows
-   it can read the pushes) and `npx wrangler secret put OWNER_NTFY_TOPIC` from `worker/`, then subscribe to that
-   topic in the ntfy app (server ntfy.sh). Every sign-up on the site, account made and alert turned on sends a
-   push, at most 100 a day (ntfy.sh takes 250 a day from one sender), never with an email address.
+7. **Owner's Discord messages (optional, free):** in a Discord server of your own, open Server Settings →
+   Integrations → Webhooks → New Webhook, pick a channel and copy the webhook URL (anyone who has it can post
+   there), then `npx wrangler secret put OWNER_DISCORD_WEBHOOK` from `worker/` and paste it. Every sign-up on the
+   site, account made, alert turned on and account deleted posts a message there, at most 100 a day, mentioning
+   nobody and never with an email address. Set that server's notifications to All Messages to get them on a phone.
 
 To test the Worker locally, put `RESEND_API_KEY=log` and an `API_TOKEN` in `worker/.dev.vars` (emails are
 printed instead of sent), run `npx wrangler d1 execute campswoop --local --file schema.sql` and

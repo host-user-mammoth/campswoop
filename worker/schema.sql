@@ -21,7 +21,7 @@ CREATE INDEX IF NOT EXISTS watches_by_email ON watches (email);
 CREATE INDEX IF NOT EXISTS watches_by_status ON watches (status);
 
 -- Emails sent per day (Eastern time), to stay under Resend's free daily limit. Under '<day> sign-ups' the day's
--- confirmation emails, and under '<day> pushes' its pushes to the owner's phone.
+-- confirmation emails, and under '<day> owner' its messages to the owner's Discord.
 CREATE TABLE IF NOT EXISTS sends (
   day TEXT PRIMARY KEY,
   count INTEGER NOT NULL

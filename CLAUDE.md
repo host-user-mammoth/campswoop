@@ -52,9 +52,10 @@ email, and Google won't verify another account with the owner's phone, so the de
   claim is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
   email opened. Changing it on the site, or Delete account, takes the current one. The owner's numbers (accounts made, sign-ups,
   alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo; counts only,
-  from `tally`, which nothing deletes. Each sign-up on the site, account made and alert turned on also pushes to
-  the owner's phone through ntfy.sh (`tellOwner`; the topic is the `OWNER_NTFY_TOPIC` secret and works like a
-  password): after the answer, at most 100 a day, never an email address in a push.
+  from `tally`, which nothing deletes. Each sign-up on the site, account made, alert turned on and account
+  deleted also posts to the owner's own Discord channel (`tellOwner`, through the webhook in the
+  `OWNER_DISCORD_WEBHOOK` secret, which works like a password; the owner wants nothing paid and no ntfy): after the
+  answer, at most 100 a day, mentioning nobody, never an email address in a message.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining
   hourly). It gets active watches from `/api/watches` and emails through `/api/notify` and `/api/end`,
   so it never sees an address. Keep it that way: the repo and its run logs are public.

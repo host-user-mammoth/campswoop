@@ -4,8 +4,8 @@
 // and serves the confirm, stop and manage pages. Your alerts on campswoop.com (docs/alerts/) logs in here
 // with an email and a password (/account). The checker (alerts.py on GitHub Actions) calls the
 // /api/ endpoints with API_TOKEN to list active watches and to email a watcher. Only this Worker sees
-// email addresses; it sends all email through Resend (RESEND_API_KEY). New sign-ups, accounts and alerts push to the
-// owner's phone through ntfy.sh (OWNER_NTFY_TOPIC), never with an address.
+// email addresses; it sends all email through Resend (RESEND_API_KEY). New sign-ups, accounts and alerts, and deleted
+// accounts, go to the owner's own Discord channel by webhook (OWNER_DISCORD_WEBHOOK), never with an address.
 
 const MAX_WATCHES_PER_PERSON = 3;
 const MAX_ACTIVE_WATCHES = 50;
@@ -24,7 +24,7 @@ const LOGIN_PAUSE_MINUTES = 15;
 const SESSION_COOKIE = "__Host-campswoop"; // the __Host- prefix: only ever sent to this host, over https
 const SIGNUP_DAYS = 365; // a sign-up on the site waits this long for an email to confirm its address, unless it starts a watch
 const MAX_SITE_SIGNUPS_PER_DAY = 200; // Sign Ups on the site a day, from everyone: kept a year, a flood of them could fill the database
-const OWNER_PUSHES_PER_DAY = 100; // pushes to the owner's phone a day; ntfy.sh takes 250 a day from one sender
+const OWNER_MESSAGES_PER_DAY = 100; // messages to the owner's Discord a day, so a flood of sign-ups can't flood the phone
 const PASSWORD_KEY = /^[0-9a-f]{64}$/; // what the browser sends instead of the password (account.js)
 
 // Booking links CampSwoop can watch. Keep in sync with SOURCES in alerts.py and docs/index.html.
@@ -44,7 +44,7 @@ export default {
     const url = new URL(request.url);
     // Links carry each watch's secret token, so plain http is only ever sent on to https.
     if (url.protocol === "http:") return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 301);
-    // Pushes to the owner's phone (tellOwner) finish after the answer goes out.
+    // Messages to the owner's Discord (tellOwner) finish after the answer goes out.
     env = { ...env, later: promise => ctx.waitUntil(promise) };
     return secured(await respond(request, url, env), env);
   },
@@ -785,7 +785,8 @@ async function changePassword(request, env, { current, key }) {
 // pause. Logged in, it deletes the address's login and every alert on it, email address and all, a sign-up waiting
 // for the address, and every browser's login (they're logged out). Logged in to a sign-up (pending), only that sign-up
 // and the alerts started from it: a stranger who signed up with someone's address can't touch the address's own login
-// or alerts, and the address's wrong-password count stays. Nothing is emailed; the alerts just stop.
+// or alerts, and the address's wrong-password count stays. Nothing is emailed; the alerts just stop, and the owner's
+// Discord hears of it.
 async function deleteAccount(request, env, { key }) {
   const login = await session(request, env);
   const claim = login ? null : await claimHere(request, env);
@@ -798,6 +799,9 @@ async function deleteAccount(request, env, { key }) {
     if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
     return json({ error: "That isn't your password." }, 403);
   }
+  const on = await (login
+    ? env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND status = 'active'").bind(email)
+    : env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND signup = ? AND status = 'active'").bind(email, claim.salt)).first("n");
   await env.DB.batch(login ? [
     env.DB.prepare("DELETE FROM watches WHERE email = ?").bind(email),
     env.DB.prepare("DELETE FROM accounts WHERE email = ?").bind(email),
@@ -809,6 +813,15 @@ async function deleteAccount(request, env, { key }) {
     env.DB.prepare("DELETE FROM signups WHERE email = ? AND salt = ?").bind(email, claim.salt),
     env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
   ]);
+  const alerts = on ? `, with ${on} alert${on === 1 ? "" : "s"} on` : "";
+  if (login) {
+    tellOwner(env, "Account deleted", async () => {
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first("n");
+      return `Someone deleted their CampSwoop account${alerts}.\n${n} account${n === 1 ? "" : "s"} now`;
+    });
+  } else {
+    tellOwner(env, "Sign-up deleted", async () => `Someone deleted a sign-up that wasn't confirmed yet${alerts}.`);
+  }
   const response = json({ email: null, deleted: true });
   response.headers.set("Set-Cookie", sessionCookie("", 0));
   return response;
@@ -861,24 +874,32 @@ const tallyFirstLogin = (env, email) => env.DB.prepare("INSERT INTO tally (name,
   "SELECT 'logins', ?, 1 WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?) " +
   "ON CONFLICT(name, day) DO UPDATE SET count = count + 1").bind(todayEastern(), email);
 
-// A push to the owner's phone through ntfy.sh, on the topic in OWNER_NTFY_TOPIC (a Worker secret; without one, no
-// pushes): a sign-up on the site, an account made or an alert turned on. It runs after the answer (env.later), at most
-// OWNER_PUSHES_PER_DAY a day (counted in sends), and `text` never holds an email address: a topic is only as private
-// as its name, and every message passes through ntfy.sh.
+// A message to the owner's own Discord channel, through the webhook in OWNER_DISCORD_WEBHOOK (a Worker secret; without
+// one, nothing is sent), which the Discord app on the owner's phone shows: a sign-up on the site, an account made, an
+// alert turned on or an account deleted. It runs after the answer (env.later), at most OWNER_MESSAGES_PER_DAY a day
+// (counted in sends), and mentions nobody. `text` never holds an email address: every message passes through Discord,
+// and anyone holding the webhook's link can post to that channel. ?wait=true makes a message Discord didn't save an
+// error rather than a silent 204.
+const DISCORD_WEBHOOK = /^https:\/\/(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+$/;
 function tellOwner(env, title, text) {
-  if (!env.OWNER_NTFY_TOPIC) return;
+  const hook = (env.OWNER_DISCORD_WEBHOOK || "").trim();
+  if (!hook) return;
   env.later((async () => {
-    const pushes = await env.DB.prepare("INSERT INTO sends (day, count) VALUES (?, 1) " +
-      "ON CONFLICT(day) DO UPDATE SET count = count + 1 RETURNING count").bind(`${todayEastern()} pushes`).first("count");
-    if (pushes > OWNER_PUSHES_PER_DAY) return;
-    const last = pushes === OWNER_PUSHES_PER_DAY
-      ? `\nThat's ${OWNER_PUSHES_PER_DAY} pushes today, the most a day: the rest are on your numbers page.` : "";
-    const response = await fetch(`https://ntfy.sh/${env.OWNER_NTFY_TOPIC}`, { method: "POST", headers: { Title: title }, body: await text() + last });
-    if (!response.ok) console.log(`Push to the owner failed: ${response.status}`);
-  })().catch(error => console.log(`Push to the owner failed: ${error.message}`)));
+    if (!DISCORD_WEBHOOK.test(hook)) return console.log("OWNER_DISCORD_WEBHOOK isn't a Discord webhook link");
+    const sent = await env.DB.prepare("INSERT INTO sends (day, count) VALUES (?, 1) " +
+      "ON CONFLICT(day) DO UPDATE SET count = count + 1 RETURNING count").bind(`${todayEastern()} owner`).first("count");
+    if (sent > OWNER_MESSAGES_PER_DAY) return;
+    const last = sent === OWNER_MESSAGES_PER_DAY
+      ? `\nThat's ${OWNER_MESSAGES_PER_DAY} messages today, the most a day: the rest are on your numbers page.` : "";
+    const response = await fetch(`${hook}?wait=true`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "CampSwoop", content: `**${title}**\n${await text()}${last}`.slice(0, 2000), allowed_mentions: { parse: [] } }),
+    });
+    if (!response.ok) console.log(`Message to the owner failed: ${response.status}`);
+  })().catch(error => console.log(`Message to the owner failed: ${error.message}`)));
 }
 
-// The owner's push for an address's first login, turned on from a sign-up or chosen on a page an email opened.
+// The owner's message for an address's first login, turned on from a sign-up or chosen on a page an email opened.
 const accountMade = env => tellOwner(env, "New account", async () => {
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first("n");
   return `Someone made a CampSwoop account.\n${n} account${n === 1 ? "" : "s"} now`;
