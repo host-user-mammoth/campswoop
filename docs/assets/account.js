@@ -141,12 +141,14 @@ function render(data) {
 
 // Verify your email, over a pending profile's list. Sign Up sends no email of its own, so it takes a CampSwoop email
 // opened in this browser: the confirm link of a watch started here (waiting), that link again once its alert went on
-// in another browser such as a phone (on: its page offers Turn on my login), or else a watch to start.
+// in another browser such as a phone (on: its page offers Turn on my login), or else a watch to start. Once the
+// account is on, watches started logged in go on at once: accounts don't confirm.
 function verifyPrompt({ email, waiting, on }) {
   $("verify-text").replaceChildren(element("b", "Verify your email to turn your account on."), " ", waiting
     ? `We emailed a confirm link to ${email}. Open it in this browser and tap Start my alerts.`
     : on ? "Open your confirm link again in this browser and tap Turn on my login."
-    : "Start a watch and we'll email you a confirm link. Open it in this browser and tap Start my alerts.");
+    : "Start a watch and we'll email you a confirm link. Open it in this browser and tap Start my alerts.",
+    " After that, watches you start while logged in go on right away.");
   const aside = $("verify-aside");
   aside.textContent = waiting ? "Not in your inbox? Gmail often puts CampSwoop under Promotions, so look there and in Spam."
     : on ? "" : "Already getting CampSwoop emails? Open All your alerts at the bottom of one, in this browser, and tap Turn on my login.";

@@ -4,6 +4,7 @@ Booked-up campground? CampSwoop emails you the moment a site opens for every nig
 
 Sign up at **[campswoop.com](https://campswoop.com)**: pick a campground and your dates, enter your email,
 then open the confirm link we send and tap Start my alerts. That's the whole sign-up; no account needed.
+Logged in to a CampSwoop account, there's nothing to confirm: the alert starts at once and its email only says so.
 From then on CampSwoop checks every 5 minutes and emails you a link to each open site whenever one frees
 up for your whole stay. Every alert has a link to stop it and one to see all of yours. To manage them on the
 site, **Log in** to **[Your alerts](https://campswoop.com/alerts/)** (the header's box, which becomes
@@ -81,7 +82,9 @@ page opened from a CampSwoop email for that address (proving the inbox), in a br
 page, each a button press on that page. The pending profile says so first, in a Verify your email box that
 names the email to open: a watch's confirm link, the one already out, or that link again once its alert went
 on in another browser. And the main page's answer, in a browser logged in to a sign-up for the address, says
-to open the confirm link in that browser. So a stranger who signs up with someone else's address sees only what
+to open the confirm link in that browser. Once the account is on, the watches started from the sign-up go on with
+it, and a watch started on the site while logged in to the account goes on at once, its email only confirming
+it: accounts don't confirm. So a stranger who signs up with someone else's address sees only what
 they start themselves: the owner's taps never turn on a sign-up made in another browser. Turning one on
 replaces an older password for the address and logs out every other browser, and signing up again logs out
 the browsers of the sign-up it replaces. The other way in is Create
