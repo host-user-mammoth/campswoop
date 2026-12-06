@@ -1,11 +1,11 @@
 /* CampSwoop: Your alerts (campswoop.com/alerts/), the profile. Logs in to api.campswoop.com with an email and a
    password, then lists every alert on the address with buttons to stop or restart each (an alert is confirmed from
    its email, never here), changes the password and deletes the account (each with the password again). Sign Up logs
-   this browser in at once, to a profile with the alerts started while logged in, until a page opened from a CampSwoop
-   email, in this browser, confirms the address and brings in the rest (CampSwoop sends no email of its own for it).
+   this browser in at once, to a profile that only says to verify the email: CampSwoop emails a link (#verify=…), and
+   opening it here, or anywhere with the password, turns the account on and brings in the address's alerts.
    The password never leaves this page: it becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address),
    and only the key is sent. A link to set a password arrives as #setup=… (from Create a login on a page a CampSwoop
-   email opened); it's read and taken out of the address bar straight away. */
+   email opened). Links are read and taken out of the address bar straight away. */
 "use strict";
 
 const API = "https://api.campswoop.com";
@@ -20,7 +20,9 @@ const DONE = {
 const $ = id => document.getElementById(id);
 const finePointer = matchMedia("(pointer: fine)").matches;
 const validEmail = text => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text);
-let setupSecret = "";
+const VERIFIED = "Your email is verified and your account is on.";
+const RESEND_HINT = "Log in, and if your email still needs verifying, send a new link from there.";
+let setupSecret = "", verifySecret = "";
 let names = {}; // alert id → campground name, from the last list
 
 // ---------------------------------------------------------------- The API
@@ -93,26 +95,30 @@ function idle(button) {
 }
 
 function showLogin(message = "", kind = "ok") {
-  setupSecret = "";
+  setupSecret = verifySecret = "";
   note("login-note", message, kind);
   show("view-login", { focus: Boolean(message) && !finePointer });
   if (finePointer) ($("login-email").value ? $("login-password") : $("login-email")).focus();
 }
 
-function loggedIn(data, { focus = false, message = "" } = {}) {
+function loggedIn(data, { focus = false, message = "", kind = "ok" } = {}) {
   remember(data.expires);
   render(data);
-  note("list-note", message);
+  note("list-note", message, kind);
   show("view-list", { focus });
 }
 
-// A browser logged in from Sign Up, before an email has confirmed the address (pending), lists only the alerts started
-// while logged in, says how to verify the address, and has no Change password; Delete account leaves the rest on.
+// A browser logged in from Sign Up, before its email is verified (pending), shows only how to verify it: no list, no
+// Start a watch and no Change password, and Delete account deletes just the sign-up.
 function render(data) {
+  const pending = Boolean(data.pending);
   $("list-email").textContent = data.email;
-  $("list-pending").hidden = $("delete-pending").hidden = !data.pending;
-  if (data.pending) verifyPrompt(data);
-  $("change-link").hidden = Boolean(data.pending);
+  $("list-pending").hidden = $("delete-pending").hidden = !pending;
+  if (pending) {
+    $("verify-text").replaceChildren(element("b", "Verify your email to finish signing up."), " ",
+      `We emailed a link to ${data.email}. Open it on this device, or on another with your password, and your alerts show up here.`);
+  }
+  $("change-link").hidden = $("start-watch").hidden = pending;
   names = Object.fromEntries(data.alerts.map(alert => [alert.id, alert.name]));
   $("alert-list").replaceChildren(...data.alerts.map(alert => {
     const item = document.createElement("li");
@@ -134,22 +140,8 @@ function render(data) {
     }
     return item;
   }));
-  $("alert-list").hidden = !data.alerts.length;
-  $("alert-empty").hidden = data.alerts.length > 0;
-}
-
-// Verify your email, over a pending profile's list. Sign Up sends no email of its own, so it takes a CampSwoop email
-// opened in this browser: the confirm link of a watch started here (waiting), that link again once its alert went on
-// in another browser such as a phone (on: its page offers Turn on my login), or else a watch to start.
-function verifyPrompt({ email, waiting, on }) {
-  $("verify-text").replaceChildren(element("b", "Verify your email to turn your account on."), " ", waiting
-    ? `We emailed a confirm link to ${email}. Open it in this browser and tap Start my alerts.`
-    : on ? "Open your confirm link again in this browser and tap Turn on my login."
-    : "Start a watch and we'll email you a confirm link. Open it in this browser and tap Start my alerts.");
-  const aside = $("verify-aside");
-  aside.textContent = waiting ? "Not in your inbox? Gmail often puts CampSwoop under Promotions, so look there and in Spam."
-    : on ? "" : "Already getting CampSwoop emails? Open All your alerts at the bottom of one, in this browser, and tap Turn on my login.";
-  aside.hidden = !aside.textContent;
+  $("alert-list").hidden = pending || !data.alerts.length;
+  $("alert-empty").hidden = pending || data.alerts.length > 0;
 }
 
 function element(tag, text, className) {
@@ -205,8 +197,8 @@ for (const id of ["nav-login", "login-link"]) {
 onPlainClick("nav-profile", () => show("view-list", { focus: true }));
 
 // ---------------------------------------------------------------- Signing up
-// Nothing is emailed. Signing up logs this browser in straight away; alerts started while logged in show at once, and
-// the address's others once a page opened from a CampSwoop email, in this browser, confirms it.
+// Signing up logs this browser in straight away, to the pending profile, and CampSwoop emails the link that verifies
+// the address.
 function showSignup() {
   note("login-note");
   const typed = $("login-email").value.trim();
@@ -233,6 +225,74 @@ $("signup-form").addEventListener("submit", async event => {
   field.value = "";
   $("login-email").value = data.email;
   loggedIn(data, { focus: true, message: "You're signed up and logged in on this device." });
+});
+
+// ---------------------------------------------------------------- Verifying the email
+// The link from Sign Up's email. In the browser logged in to that sign-up it turns the account on straight away;
+// anywhere else the API asks for the sign-up's password first (password: true), so the link alone can't turn on a
+// sign-up someone else made with the address.
+async function openVerify(secret) {
+  show("view-wait");
+  const data = await call("/account/verify", { verify: secret });
+  if (data.alerts) return loggedIn(data, { focus: true, message: VERIFIED });
+  if (data.password) {
+    verifySecret = secret;
+    clearErrors();
+    $("verify-email").value = data.email;
+    $("verify-password").value = "";
+    show("view-verify", { focus: !finePointer });
+    if (finePointer) $("verify-password").focus();
+    return;
+  }
+  // Expired or used already: where this browser stands, and why.
+  const here = data.status === 404 ? await call("/account") : {};
+  if (here.alerts) return loggedIn(here, here.pending ? { message: `${data.error} Send a new one below.`, kind: "error" } : { message: data.error });
+  showLogin(data.status === 404 ? `${data.error} ${RESEND_HINT}` : data.error, "error");
+}
+
+$("verify-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const field = $("verify-password"), button = $("verify-button");
+  if (button.disabled) return;
+  clearErrors();
+  if (!field.value) return fieldError("verify-error", "Enter your password.", field);
+  hidePassword(field);
+  busy(button, "Verifying…");
+  const data = await withKey($("verify-email").value, field.value, key => call("/account/verify", { verify: verifySecret, key }));
+  idle(button);
+  if (data.status === 404) return showLogin(`${data.error} ${RESEND_HINT}`, "error"); // expired, or verified meanwhile
+  if (!data.alerts) return fieldError("verify-error", data.error, field);
+  field.value = "";
+  verifySecret = "";
+  loggedIn(data, { focus: true, message: `${VERIFIED} You're logged in on this device.` });
+});
+
+// Forgot the password chosen at Sign Up: sign up again, which a link already out still verifies.
+onPlainClick("verify-signup", () => {
+  verifySecret = "";
+  $("signup-email").value = $("verify-email").value;
+  showSignup();
+});
+
+$("verify-resend").addEventListener("click", async () => {
+  const button = $("verify-resend");
+  if (button.disabled) return;
+  busy(button, "Sending…");
+  const data = await call("/account/resend", {});
+  idle(button);
+  if (data.status === 401) {
+    forget();
+    return showLogin(data.error, "error");
+  }
+  note("list-note", data.error || `We emailed a new link to ${$("list-email").textContent}.`, data.error ? "error" : "ok");
+});
+
+// A pending profile looks again when it comes back into view: the link may have been opened in another tab, or on
+// another device, which turns this browser's login on too.
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || $("view-list").hidden || $("list-pending").hidden) return;
+  const data = await call("/account");
+  if (data.alerts && !data.pending) loggedIn(data, { message: VERIFIED });
 });
 
 // ---------------------------------------------------------------- Setting a password
@@ -317,7 +377,7 @@ $("change-form").addEventListener("submit", async event => {
 });
 
 // ---------------------------------------------------------------- Deleting the account
-// Logged in from Sign Up (pending), only the sign-up and the alerts on the list go.
+// Logged in from Sign Up (pending), only the sign-up goes.
 $("delete-link").addEventListener("click", () => {
   clearErrors();
   note("list-note");
@@ -349,9 +409,10 @@ $("delete-form").addEventListener("submit", async event => {
     return showLogin(data.error, "error");
   }
   if (!data.deleted) return fieldError("delete-error", data.error, field);
+  const pending = !$("delete-pending").hidden;
   forget();
   field.value = $("login-email").value = $("login-password").value = "";
-  showLogin("Your account is deleted, and every alert on it.");
+  showLogin(pending ? "Your sign-up is deleted." : "Your account is deleted, and every alert on it.");
 });
 
 // ---------------------------------------------------------------- The list
@@ -409,17 +470,20 @@ for (const field of document.querySelectorAll(".account-form .field")) {
 }
 
 // ---------------------------------------------------------------- Start
-// The link's secret comes out of the address bar (and so out of history) before anything else happens. #signup (the
+// A link's secret comes out of the address bar (and so out of history) before anything else happens. #signup (the
 // main page's Sign Up link) asks for that form.
 function fromHash() {
   const hash = location.hash;
   if (hash) history.replaceState(null, "", location.pathname + location.search);
-  return { secret: (/^#setup=([\w-]{20,64})$/.exec(hash) || [])[1] || "", signup: hash === "#signup" };
+  const [, kind = "", secret = ""] = /^#(setup|verify)=([\w-]{20,64})$/.exec(hash) || [];
+  return { kind, secret, signup: hash === "#signup" };
 }
 
+const openLink = (kind, secret) => kind === "verify" ? openVerify(secret) : openSetup(secret);
+
 addEventListener("hashchange", () => {
-  const { secret, signup } = fromHash();
-  if (secret) openSetup(secret);
+  const { kind, secret, signup } = fromHash();
+  if (secret) openLink(kind, secret);
   else if (signup && !$("view-login").hidden) showSignup();
 });
 
@@ -429,8 +493,8 @@ addEventListener("hashchange", () => {
     $("main").replaceChildren(Object.assign(element("a", "Open Your alerts on campswoop.com", "link"), { href: location.href, target: "_top" }));
     return;
   }
-  const { secret, signup } = fromHash();
-  if (secret) return openSetup(secret);
+  const { kind, secret, signup } = fromHash();
+  if (secret) return openLink(kind, secret);
   const data = await call("/account");
   if (data.alerts) return loggedIn(data);
   forget();

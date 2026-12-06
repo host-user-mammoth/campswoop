@@ -9,8 +9,9 @@ email, and Google won't verify another account with the owner's phone, so the de
   needs new hashes). The watch sign-up posts to the Worker and asks for no password. The header's Log in
   box becomes the Profile box while this browser is logged in (`campswoop-login` in localStorage, the
   login's end, kept by account.js). `alerts/index.html` + `assets/account.js` is Your alerts, the profile:
-  Log in with "No account? Sign Up" just under it, the list, Change password, Log out and Delete account
-  (its own CSP in a meta tag: scripts from the site only, data from the API only). Only account.js turns a
+  Log in with "No account? Sign Up" just under it, the list, Change password, Log out and Delete account, and
+  where the links to verify an email (`#verify=`) and set a password (`#setup=`) open (its own CSP in a meta tag:
+  scripts from the site only, data from the API only). Only account.js turns a
   password into a key (PBKDF2, 600,000 rounds, salted with the address); never change it, or saved passwords
   stop working.
   GitHub Pages lets browsers cache files for 10 minutes, so the pages load site.css, app.js and account.js
@@ -30,36 +31,35 @@ email, and Google won't verify another account with the owner's phone, so the de
   overridden under `.mapview` only.
 - `worker/` is a Cloudflare Worker at api.campswoop.com with a D1 database. It holds every email
   address, sends all email through Resend (free plan: 100 a day, so it caps itself at 90, at most 60 of
-  them confirmations), serves the confirm, stop and manage pages, and answers Your alerts' login API
-  (`/account`). Deploy with `npx wrangler deploy` from `worker/`. CampSwoop sends two kinds of email only,
-  the confirm link and the alert (the owner's rule): everything else, logins and passwords included, happens
-  on the website. Every alert is confirmed from its email, an account's too (the owner's rule), so Your alerts
-  has no Confirm button. Security rules to keep: text from a sign-up request never goes into an email (names come
-  from the booking site), confirming, stopping and Create a login take a button press (POST; Create a login
-  and turning on a sign-up also check `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()`
-  forbids them), stopped or ended watches are deleted after 30 days (logins stay until Delete account: people camp a
-  few times a year), the password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms of CPU rules
-  out hashing here), cookies and setup links are stored only as hashes, `/account` takes only JSON from
-  campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has
-  alerts or a login. A password becomes the login only after the address is proven, with no email of its
-  own: Sign Up waits in `signups` (one per address, the newest; a year, or as long as a watch started from it;
-  at most 200 a day from everyone, so a flood can't fill D1's 500 MB) and logs that browser in at once to a
-  pending profile (a `claim` session) listing only the watches started
-  from it while logged in (`watches.signup`; the main page's sign-up sends the cookie), as its password does
-  anywhere. A stay the address already watches, started again there (people find the login later), gets the
-  sign-up's own copy and one more confirm email; an address never has two watches on for one stay, so confirming
-  the copy turns on the older watch and the copy goes (`turnOn`), and alerts still come once.
-  Only a page opened from a CampSwoop email for the address, in a browser logged in that way, turns it on
-  (Start my alerts on a confirm page, or Turn on my login under any email's page). The pending profile says so first,
-  in a Verify your email box naming which email (a watch to start, the confirm link that's out, or that link again
-  once its alert went on in another browser: `waiting` and `on` from `pendingData`), and the main page's answer
-  in such a browser says to open the confirm link there. Anyone can sign up with
-  any address, so a pending profile never shows the address's other alerts and can only stop or delete its own, and the
-  claim is what keeps the owner's taps from turning on a stranger's sign-up. Otherwise Create a login (or Set a new password) on a page an
-  email opened. Changing it on the site, or Delete account, takes the current one. The owner's numbers (accounts made, sign-ups,
-  alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo; counts only,
-  from `tally`, which nothing deletes. Each sign-up on the site, account made, alert turned on and account
-  deleted also posts to the owner's own Discord channel (`tellOwner`, through the webhook in the
+  them confirm and verify emails), serves the confirm, stop and manage pages, and answers Your alerts' login API
+  (`/account`). Deploy with `npx wrangler deploy` from `worker/`. CampSwoop sends three kinds of email only (the
+  owner's rule): an alert's confirm link, the link that verifies a Sign Up's email (`verifyEmail`), and the alert;
+  everything else, logins and passwords included, happens on the website. Every alert is confirmed from its own
+  email, logged in or not (the owner's rule), so Your alerts has no Confirm button, and the main page's sign-up works
+  and answers the same for everyone. Security rules to keep: text from a sign-up request never goes into an email
+  (names come from the booking site), confirming, stopping and Create a login take a button press (POST; Create a
+  login also checks `Sec-Fetch-Site`), the pages run no scripts (the CSP in `secured()` forbids them), stopped or
+  ended watches are deleted after 30 days (logins stay until Delete account: people camp a few times a year), the
+  password never reaches the Worker (the browser sends a PBKDF2 key, kept as a salted SHA-256; the free plan's 10 ms
+  of CPU rules out hashing here), cookies and links are stored only as hashes, `/account` takes only JSON from
+  campswoop.com's Origin, and logging in or signing up answers the same whether or not the address has alerts or a
+  login. An account is its own thing, apart from any watch, and a password becomes the login only once the address
+  is verified: Sign Up waits in `signups` (one per address, the newest; a year; at most 200 a day from everyone, so a
+  flood can't fill D1's 500 MB), logs that browser in at once to a pending profile (a `claim` session) that shows a
+  Verify your email box and none of the address's alerts, and emails a link (`/alerts/#verify=…`, a `verify` session
+  for 24 hours; the secret after `#` reaches no server). The link makes the sign-up the login (`verifyAddress`,
+  `turnOnSignup`) in the browser logged in to that sign-up, or in any other once the sign-up's password is typed:
+  anyone can sign up with any address, and that is what keeps the owner's tap from turning on a stranger's sign-up.
+  Verify emails go at most every 10 minutes and 5 a day to an address and 10 an hour from one internet address
+  (`linkAllowed`; `sessions.ip` is a salted hash), within the day's 60; links stay until they expire, even once used,
+  so neither deleting nor verifying resets those counts, and any unexpired link works for the address's newest
+  sign-up. Watches never belong to a sign-up or a login: once verified, the profile lists every watch on the address,
+  and an address never has two watches on for one stay (`turnOn`), so alerts come once. The other way to a login is
+  Create a login (or Set a new password) on a page an email opened. Changing it on the site, or Delete account, takes
+  the current one (a pending profile's Delete account deletes only its own sign-up). The owner's numbers (accounts
+  made, sign-ups, alerts, emails) are at `/stats/<STATS_TOKEN>` on the API: a Worker secret, never in the repo;
+  counts only, from `tally`, which nothing deletes. Each sign-up on the site, account made, alert turned on and
+  account deleted also posts to the owner's own Discord channel (`tellOwner`, through the webhook in the
   `OWNER_DISCORD_WEBHOOK` secret, which works like a password; the owner wants nothing paid and no ntfy): after the
   answer, at most 100 a day, mentioning nobody, never an email address in a message.
 - `alerts.py` (Python stdlib only) runs on GitHub Actions (`.github/workflows/check.yml`, self-chaining

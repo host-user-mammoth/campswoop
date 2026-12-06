@@ -2,7 +2,7 @@
 //
 // The sign-up page posts here; this Worker stores the watch in D1 (binding DB), emails a confirm link,
 // and serves the confirm, stop and manage pages. Your alerts on campswoop.com (docs/alerts/) logs in here
-// with an email and a password (/account). The checker (alerts.py on GitHub Actions) calls the
+// with an email and a password (/account), and Sign Up there emails a link to verify the address. The checker (alerts.py on GitHub Actions) calls the
 // /api/ endpoints with API_TOKEN to list active watches and to email a watcher. Only this Worker sees
 // email addresses; it sends all email through Resend (RESEND_API_KEY). New sign-ups, accounts and alerts, and deleted
 // accounts, go to the owner's own Discord channel by webhook (OWNER_DISCORD_WEBHOOK), never with an address.
@@ -14,7 +14,7 @@ const MAX_DAYS_AHEAD = 400;
 const MAX_SIGNUPS_PER_IP_PER_HOUR = 10;
 const MAX_SIGNUPS_PER_EMAIL_PER_DAY = 6;
 const DAILY_EMAIL_LIMIT = 90; // Resend's free plan stops at 100 a day
-const SIGNUP_EMAIL_LIMIT = 60; // confirmation emails a day; the rest of the 90 is kept for alerts
+const SIGNUP_EMAIL_LIMIT = 60; // confirm and verify emails a day; the rest of the 90 is kept for alerts
 const UNCONFIRMED_DAYS = 7; // sign-ups never confirmed are dropped after this
 const FORGET_DAYS = 30; // stopped and ended watches, email address and all, are deleted this long after they end
 const SETUP_LINK_MINUTES = 60; // a link to set a password works once, within this long
@@ -22,8 +22,10 @@ const LOGGED_IN_DAYS = 30; // how long a browser stays logged in to Your alerts 
 const MAX_LOGIN_FAILURES = 10; // wrong passwords for one address within LOGIN_PAUSE_MINUTES before its logins pause
 const LOGIN_PAUSE_MINUTES = 15;
 const SESSION_COOKIE = "__Host-campswoop"; // the __Host- prefix: only ever sent to this host, over https
-const SIGNUP_DAYS = 365; // a sign-up on the site waits this long for an email to confirm its address, unless it starts a watch
+const SIGNUP_DAYS = 365; // a sign-up on the site waits this long for its email to be verified
 const MAX_SITE_SIGNUPS_PER_DAY = 200; // Sign Ups on the site a day, from everyone: kept a year, a flood of them could fill the database
+const VERIFY_LINK_HOURS = 24; // a link to verify a sign-up's email works this long
+const MAX_VERIFY_EMAILS_PER_DAY = 5; // links to verify one address, so nobody can flood an inbox with them
 const OWNER_MESSAGES_PER_DAY = 100; // messages to the owner's Discord a day, so a flood of sign-ups can't flood the phone
 const PASSWORD_KEY = /^[0-9a-f]{64}$/; // what the browser sends instead of the password (account.js)
 
@@ -151,21 +153,13 @@ async function signup(request, env) {
     console.log(`Looking up ${source.key} failed: ${error}`);
   }
 
-  const ip = (await sha256(`${request.headers.get("CF-Connecting-IP") || ""}|${env.API_TOKEN}`)).slice(0, 24);
+  const ip = await ipHash(request, env);
   const now = new Date().toISOString();
   const ago = ms => new Date(Date.now() - ms).toISOString();
   const { results: mine } = await env.DB.prepare(
-    "SELECT * FROM watches WHERE email = ? AND status IN ('pending', 'active') ORDER BY created, id").bind(email).all();
-  // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie): a
-  // new watch is that sign-up's, so its profile shows it before the address is confirmed, and the confirm link opened
-  // in this browser verifies the address too, so the answer says where to open it. A stay the address already watches
-  // without the sign-up (started before it, say) gets the sign-up's own copy all the same, with its own confirm link:
-  // one more email, but the profile shows it, and confirming it turns on the address's one watch for the stay rather
-  // than a second (turnOn), so alerts still come once. The answer is the one a new stay gets, so it never tells a
-  // sign-up what else the address watches.
-  const starter = await signupHere(request, env, email);
-  const twins = mine.filter(w => sameStay(w, { link, check_in: checkIn, check_out: checkOut, camping, length }));
-  const same = starter ? twins.find(w => w.signup === starter.salt) : twins.find(w => w.status === "active") || twins[0];
+    "SELECT * FROM watches WHERE email = ? AND status IN ('pending', 'active')").bind(email).all();
+  // Logged in or not, a watch is the address's, with the same answers and the same confirm email for everyone.
+  const same = mine.find(w => sameStay(w, { link, check_in: checkIn, check_out: checkOut, camping, length }));
   if (same && same.status === "active") {
     return json({ ok: true, message: `You're already watching ${displayName(same.name)} for those dates.` });
   }
@@ -177,36 +171,28 @@ async function signup(request, env) {
   if (byIp >= MAX_SIGNUPS_PER_IP_PER_HOUR || byEmail >= MAX_SIGNUPS_PER_EMAIL_PER_DAY) {
     return json({ error: "That's a lot of sign-ups in a short time. Try again later." }, 429);
   }
-  if (!twins.length && new Set(mine.map(stayKey)).size >= MAX_WATCHES_PER_PERSON) { // stays: a copy of one is the same stay
+  if (!same && mine.length >= MAX_WATCHES_PER_PERSON) {
     return json({ error: `You can watch up to ${MAX_WATCHES_PER_PERSON} stays at a time. Stop one first: log in to Your alerts, or use the link in any CampSwoop email.` }, 400);
   }
   if (active >= MAX_ACTIVE_WATCHES) return json({ error: "CampSwoop is full right now. Please try again in a few days." }, 503);
 
   let watch = same;
   const lastSent = same && same.updated;
-  const here = "Open it in this browser and tap Start my alerts: that also verifies your email and turns your account on.";
   // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes.
   if (watch && watch.updated > ago(600e3)) {
-    return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.${starter ? ` ${here}` : ""}` });
+    return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.` });
   }
-  // Confirmation emails stop at SIGNUP_EMAIL_LIMIT a day, so a flood of sign-ups can't use up the alerts' share.
-  // Counted in sends under its own key beside the day's total.
-  const signupEmails = await env.DB.prepare(
-    "INSERT INTO sends (day, count) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET count = count + 1 RETURNING count")
-    .bind(`${todayEastern()} sign-ups`).first("count");
-  if (signupEmails > SIGNUP_EMAIL_LIMIT) {
-    console.log(`Daily sign-up email limit reached (${SIGNUP_EMAIL_LIMIT})`);
-    return json({ error: "CampSwoop has sent all the sign-up emails it can today. Please try again tomorrow." }, 429);
-  }
+  const problem = await signupEmailProblem(env);
+  if (problem) return json({ error: problem }, 429);
   if (watch) {
     await env.DB.prepare("UPDATE watches SET updated = ? WHERE id = ?").bind(now, watch.id).run();
   } else {
     watch = { id: randomId(9), token: randomId(24), email, link, name, check_in: checkIn, check_out: checkOut,
               camping, length, status: "pending", created: now, updated: now, ip };
     await env.DB.prepare(
-      "INSERT INTO watches (id, token, email, link, name, check_in, check_out, camping, length, status, created, updated, ip, signup) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(watch.id, watch.token, email, link, name, checkIn, checkOut, camping, length, "pending", now, now, ip, starter?.salt ?? null).run();
+      "INSERT INTO watches (id, token, email, link, name, check_in, check_out, camping, length, status, created, updated, ip) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(watch.id, watch.token, email, link, name, checkIn, checkOut, camping, length, "pending", now, now, ip).run();
   }
   const sent = await sendEmail(env, email, confirmationEmail(env, watch));
   if (!sent.ok) {
@@ -216,8 +202,22 @@ async function signup(request, env) {
       : env.DB.prepare("DELETE FROM watches WHERE id = ?").bind(watch.id)).run();
     return json({ error: sent.error }, 503);
   }
-  return json({ ok: true, message: `Almost done: we emailed a confirm link to ${email}. ${starter ? here : "Tap it to start your alerts."}` });
+  return json({ ok: true, message: `Almost done: we emailed a confirm link to ${email}. Tap it to start your alerts.` });
 }
+
+// Confirm and verify emails stop at SIGNUP_EMAIL_LIMIT a day, so a flood of sign-ups can't use up the alerts' share.
+// Counted in sends under its own key beside the day's total. Says why not once the day's are gone.
+async function signupEmailProblem(env) {
+  const count = await env.DB.prepare(
+    "INSERT INTO sends (day, count) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET count = count + 1 RETURNING count")
+    .bind(`${todayEastern()} sign-ups`).first("count");
+  if (count <= SIGNUP_EMAIL_LIMIT) return "";
+  console.log(`Daily sign-up email limit reached (${SIGNUP_EMAIL_LIMIT})`);
+  return "CampSwoop has sent all the sign-up emails it can today. Please try again tomorrow.";
+}
+
+// A salted hash of the internet address a request came from, for limits; the address itself is never kept.
+const ipHash = async (request, env) => (await sha256(`${request.headers.get("CF-Connecting-IP") || ""}|${env.API_TOKEN}`)).slice(0, 24);
 
 // Counts links people paste from booking sites CampSwoop doesn't support yet, to decide what to add next.
 async function requested(request, env) {
@@ -285,37 +285,29 @@ async function confirm(request, url, env) {
   if (!watch) return notFoundPage(env);
   if (watch.status === "pending" && request.method === "GET") {
     // A button rather than confirming on the visit itself, so an email scanner that opens links can't start
-    // alerts for a sign-up someone else made. In the browser that signed up on campswoop.com, it says the tap also
-    // turns that login on.
-    const here = await signupHere(request, env, watch.email);
+    // alerts for a sign-up someone else made.
     return page(env, "One More Tap", `<p class="lead">Start your alerts and we'll email you the moment one site is free for every night of your stay.</p>
       ${facts(watch)}
-      ${here ? `<p class="note">This also turns on the login you signed up for on campswoop.com in this browser.</p>` : ""}
       <div class="actions">${postForm("/confirm", watch, "Start my alerts")}</div>`, { kicker: "Confirm your alert" });
   }
   const fromList = request.method === "POST" && params.get("back");
-  let cookies = [], shown = watch;
+  let shown = watch;
   if (watch.status === "pending") {
-    // The email proves the address and the sign-up cookie the browser, when the press comes from this page itself:
-    // then the tap verifies that sign-up, so its copy of a stay the address already watches can go (turnOn).
-    const from = fromHere(request) ? await signupHere(request, env, watch.email) : null;
-    const { problem, on } = await turnOn(env, watch, { from });
+    const { problem, on } = await turnOn(env, watch);
     if (problem) return fullPage(env);
-    shown = on; // the address's one watch for the stay, which may be an older one than this link's
-    if (fromHere(request)) cookies = await turnOnSignup(request, env, watch.email);
+    shown = on;
   } else if (watch.status !== "active" && !fromList) {
     return page(env, "This Alert Has Ended", `<p class="lead">Alerts for this stay have ended.</p>${facts(watch)}
       <div class="actions">${pageButton(env.SITE, "Sign up again")}</div>`, { kicker: "Alert ended" });
   }
-  if (fromList) return withCookies(goBack(shown), cookies);
-  return withCookies(page(env, "You're All Set", `
+  if (fromList) return goBack(shown);
+  return page(env, "You're All Set", `
     <p class="lead">We'll email you the moment one site is free for every night of your stay.</p>
     ${facts(shown)}
     <p class="note">If a site is open right now, you'll hear from us within about 5 minutes. Sites go fast, so keep an eye on your email.</p>
     ${inboxTip(env)}
     <div class="actions">${pageButton(env.SITE, "Watch another campground")}${pageLink(manageLink(shown), "Manage your alerts")}</div>
-    ${await loginBox(request, env, shown, { on: cookies.length > 0 })}`,
-    { kicker: "Alert confirmed" }), cookies);
+    ${await loginBox(request, env, shown)}`, { kicker: "Alert confirmed" });
 }
 
 async function stop(request, url, env) {
@@ -355,13 +347,13 @@ async function unsubscribe(url, env) {
 // the JSON API under /account. The browser turns the password into a key (PBKDF2, 600,000 rounds of SHA-256,
 // salted with the address), so this Worker never sees a password and spends next to no time on one; it keeps a
 // SHA-256 of the key with a random salt (accounts). Logging in sets a random cookie for LOGGED_IN_DAYS, stored only
-// as a hash (sessions). CampSwoop sends only two kinds of email, the confirm link and the alerts, and those prove an
-// address. Sign Up on the site logs the browser in at once (a claim session; the password waits in signups), to a
-// profile with the alerts started from it on campswoop.com and none of the address's others, until a page opened from
-// one of those emails, in a browser logged in that way, confirms the address and makes the password its login. Any of
-// those pages also offers Create a login or Set a new password. Logged in, the password can be changed on the site
-// with the current one, and Delete account (the password again) deletes the login and every alert on it. Otherwise
-// logins stay when the address's last watch is gone: people camp a few times a year.
+// as a hash (sessions). An account is its own thing, apart from any watch: Sign Up on the site logs the browser in
+// at once (a claim session; the password waits in signups) to a profile that only says to verify the email, and
+// emails a link that does (verifyAddress). Then the password is the address's login and the profile lists all its
+// alerts, each still confirmed from its own email. The pages an alert's emails open also offer Create a login or Set a
+// new password. Logged in, the password can be changed on the site with the current one, and Delete account (the
+// password again) deletes the login and every alert on it. Otherwise logins stay when the address's last watch is
+// gone: people camp a few times a year.
 
 async function manage(request, url, env) {
   const watch = await findWatch(env, url.searchParams);
@@ -395,14 +387,10 @@ async function alertList(request, env, watch) {
       <span>${esc(describeStay(w))} · ${esc(rig(w))}</span>${label ? `<em>${label}</em>` : ""}</div>
       ${buttons.length ? `<div class="row-actions">${buttons.join("")}</div>` : ""}</li>`;
   }).join("");
-  // In a browser logged in to a sign-up for the address, turning that login on is what the page was opened for: first.
-  const here = await signupHere(request, env, watch.email);
-  const box = await loginBox(request, env, watch, { here });
   return page(env, "Your Alerts", `<p class="lead">For ${esc(watch.email)}</p>
-    ${here ? box : ""}
     ${items ? `<ul class="alerts">${items}</ul>` : `<p class="note">No alerts right now.</p>`}
     <div class="actions">${pageButton(env.SITE, "Watch another campground")}</div>
-    ${here ? "" : box}`, { kicker: "Your alerts" });
+    ${await loginBox(request, env, watch)}`, { kicker: "Your alerts" });
 }
 
 // Restart a stopped alert from the list, if its stay hasn't begun. The checker forgot it when it stopped, so it
@@ -423,35 +411,28 @@ async function restart(request, env) {
 }
 
 // Starts a pending or stopped watch, within the limits: everyone's total, and for a stopped one the person's own stays
-// (a pending one already counts toward those). An address watches a stay once, so alerts come once: when it has other
-// live watches for the same stay (a sign-up's copy, see signup), the one that's on stays the one, or else the oldest
-// waiting one turns on, and the copies go. A waiting sign-up's copy stays, though, unless the tap is in that sign-up's
-// browser (from: its claim, which the tap then verifies): that browser still verifies with its link. Returns the limit
-// in the way as problem ("yours" or "full", else ""), and the address's watch for the stay that's on now as on.
-async function turnOn(env, watch, { from = null } = {}) {
+// (a pending one already counts toward those). An address watches a stay once, so alerts come once: restarting a
+// stopped watch for a stay that has a newer watch on leaves that one on, and this one goes; one for a stay whose newer
+// watch still waits for its confirm link turns on in its place. Returns the limit in the way as problem ("yours" or
+// "full", else ""), and the address's watch for the stay that's on now as on.
+async function turnOn(env, watch) {
   const [{ results: others }, { results: [{ n: active }] }] = await env.DB.batch([
-    env.DB.prepare("SELECT * FROM watches WHERE email = ? AND id != ? AND status IN ('pending', 'active') ORDER BY created, id")
-      .bind(watch.email, watch.id),
+    env.DB.prepare("SELECT * FROM watches WHERE email = ? AND id != ? AND status IN ('pending', 'active')").bind(watch.email, watch.id),
     env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE status = 'active'"),
   ]);
   const twins = others.filter(w => sameStay(w, watch));
-  const one = twins.find(w => w.status === "active")
-    || (watch.status === "pending" && twins[0] && twins[0].created < watch.created ? twins[0] : watch);
-  if (one.status !== "active") {
-    const stays = new Set(others.filter(w => !sameStay(w, watch)).map(stayKey)).size;
-    if (one.status !== "pending" && stays >= MAX_WATCHES_PER_PERSON) return { problem: "yours" };
+  const one = twins.find(w => w.status === "active") || watch;
+  if (one === watch) {
+    if (watch.status !== "pending" && others.length - twins.length >= MAX_WATCHES_PER_PERSON) return { problem: "yours" };
     if (active >= MAX_ACTIVE_WATCHES) return { problem: "full" };
-    await setStatus(env, one.id, "active");
-    if (one.status === "pending") {
+    await setStatus(env, watch.id, "active");
+    if (watch.status === "pending") {
       tellOwner(env, "New alert", async () =>
-        `${displayName(one.name)}\n${describeStay(one)}\n${active + 1} of ${MAX_ACTIVE_WATCHES} alerts on now`);
+        `${displayName(watch.name)}\n${describeStay(watch)}\n${active + 1} of ${MAX_ACTIVE_WATCHES} alerts on now`);
     }
   }
-  for (const copy of [watch, ...twins.filter(w => w.status === "pending")]) {
-    if (copy.id === one.id) continue;
-    const kept = copy.status === "pending" && copy.signup && copy.signup !== from?.salt && await env.DB.prepare(
-      "SELECT 1 AS ok FROM signups WHERE email = ? AND salt = ?").bind(copy.email, copy.signup).first("ok");
-    if (!kept) await env.DB.prepare("DELETE FROM watches WHERE id = ?").bind(copy.id).run();
+  for (const copy of [watch, ...twins]) {
+    if (copy !== one) await env.DB.prepare("DELETE FROM watches WHERE id = ?").bind(copy.id).run();
   }
   return { problem: "", on: { ...one, status: "active" } };
 }
@@ -465,27 +446,19 @@ const TURN_ON_PROBLEMS = {
   full: "Sorry, CampSwoop is watching as many campgrounds as it can right now. Please try again in a few days.",
 };
 
-// Under the pages opened from an email, which prove the address already. In the browser that signed up on
-// campswoop.com, a tap turns that login on (or it just did: `on`); a browser logged in to the address goes to its
-// profile. Otherwise a button makes a login for Your alerts without another email, or sets a new password for one.
-async function loginBox(request, env, watch, { on = false, here: known } = {}) {
+// Under the pages opened from an email, which prove the address already. A browser logged in to the address goes to
+// its profile. Otherwise a button makes a login for Your alerts without another email, or sets a new password for one.
+async function loginBox(request, env, watch) {
   const site = esc(env.SITE);
-  const [has, here, login] = on ? [] : await Promise.all([
+  const [has, login] = await Promise.all([
     env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE email = ?").bind(watch.email).first("ok"),
-    known === undefined ? signupHere(request, env, watch.email) : known,
     session(request, env),
   ]);
-  if (here) {
-    return `<div class="tip login"><p class="tip-label">Your sign-up</p>
-      <p class="tip-text">You signed up on campswoop.com in this browser. Turn your login on to see and manage all your
-      alerts there${has ? "; its password replaces the one this address had" : ""}.</p>
-      <div class="actions">${postForm("/create-login", watch, "Turn on my login", "btn btn-ghost")}</div></div>`;
-  }
-  if (on || login?.email === watch.email) {
-    return `<div class="tip login"><p class="tip-label">${on ? "Your login is on" : "Logged in"}</p>
+  if (login?.email === watch.email) {
+    return `<div class="tip login"><p class="tip-label">Logged in</p>
       <p class="tip-text">This browser is logged in on campswoop.com, where you can see and manage all your alerts.</p>
-      <div class="actions"><a class="btn btn-ghost" href="${site}/alerts/">Go to your profile</a>${on ? ""
-        : postForm("/create-login", watch, "Set a new password", "link")}</div></div>`;
+      <div class="actions"><a class="btn btn-ghost" href="${site}/alerts/">Go to your profile</a>${
+        postForm("/create-login", watch, "Set a new password", "link")}</div></div>`;
   }
   return `<div class="tip login"><p class="tip-label">${has ? "Your login" : "Optional"}</p>
     <p class="tip-text">${has ? "Log in on campswoop.com any time to see and manage all your alerts."
@@ -494,21 +467,18 @@ async function loginBox(request, env, watch, { on = false, here: known } = {}) {
       : postForm("/create-login", watch, "Create a login", "btn btn-ghost")}</div></div>`;
 }
 
-// The button in that box. In the browser that signed up, it turns that login on and logs in, with nothing to type.
-// Otherwise (Create a login, Set a new password) it makes a link to set a password and opens it on campswoop.com,
-// rather than emailing it.
+// The button in that box (Create a login, Set a new password): it makes a link to set a password and opens it on
+// campswoop.com, rather than emailing it.
 async function createLogin(request, env) {
   if (!fromHere(request)) return elsewherePage(env);
   const watch = await findWatch(env, new URLSearchParams(await request.text()));
   if (!watch) return notFoundPage(env);
-  const cookies = await turnOnSignup(request, env, watch.email);
-  if (cookies.length) return withCookies(seeOther(`${env.SITE}/alerts/`), cookies);
   return seeOther(`${env.SITE}/alerts/#setup=${await newSetupLink(env, watch.email)}`);
 }
 
-// A sign-up waits SIGNUP_DAYS for an email to confirm its address, or for as long as a watch started from it is kept
-// (activeWatches drops it after that). For a signups row `u`, bound to signupCutoff().
-const KEPT_SIGNUP = "(u.created > ? OR EXISTS (SELECT 1 FROM watches w WHERE w.email = u.email AND w.signup = u.salt))";
+// A sign-up waits SIGNUP_DAYS for its email to be verified (activeWatches drops it after that). For a signups row `u`,
+// bound to signupCutoff().
+const KEPT_SIGNUP = "u.created > ?";
 
 // The sign-up this browser is logged in to, if any: its login cookie names a claim session (from signing up, or
 // logging in with that sign-up's password). Its address, when the login ends, and the sign-up's salt and hash.
@@ -520,42 +490,22 @@ async function claimHere(request, env) {
     .bind(await sha256(secret), new Date().toISOString(), signupCutoff()).first();
 }
 
-// The sign-up waiting for this address, when this browser is logged in to it.
-async function signupHere(request, env, email) {
-  const claim = await claimHere(request, env);
-  return claim && claim.email === email ? claim : null;
-}
-
-// A page opened from a CampSwoop email proves the address, and the cookie proves this browser is logged in to that
-// address's sign-up: the sign-up's password becomes the address's login (replacing an old one, which logs every other
-// browser out) and this browser is logged in to it in full. Returns the cookies to set; none when this browser isn't
-// logged in to a sign-up for the address. Only whoever knows a sign-up's password can be logged in to it, so the
-// owner's taps never turn on a stranger's sign-up for their address.
-async function turnOnSignup(request, env, email) {
-  const chosen = await signupHere(request, env, email);
-  if (!chosen) return [];
+// The link that verifies a sign-up's email proves the inbox, and the sign-up's browser or its password proves whoever
+// chose that password: then the password becomes the address's login. One that replaces an older password logs out the
+// browsers logged in with that one; those logged in to this sign-up stay logged in, now in full.
+async function turnOnSignup(env, email, chosen) {
   const now = new Date().toISOString();
   const first = !(await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(email).first());
   await env.DB.batch([
     tallyFirstLogin(env, email),
     env.DB.prepare("INSERT INTO accounts (email, salt, hash, created, updated) VALUES (?1, ?2, ?3, ?4, ?4) " +
       "ON CONFLICT(email) DO UPDATE SET salt = ?2, hash = ?3, updated = ?4").bind(email, chosen.salt, chosen.hash, now),
-    env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind IN ('browser', 'claim', 'setup')").bind(email),
+    env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind IN ('browser', 'setup')").bind(email),
+    env.DB.prepare("UPDATE sessions SET kind = 'browser' WHERE email = ? AND kind = 'claim'").bind(email),
     env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(await triesId(env, email)),
-    // Its waiting copies of stays the address has on already go: the profile shows the address's own from now on.
-    env.DB.prepare("DELETE FROM watches WHERE email = ?1 AND signup = ?2 AND status = 'pending' AND EXISTS (SELECT 1 FROM watches t " +
-      "WHERE t.email = ?1 AND t.status = 'active' AND t.link = watches.link AND t.check_in = watches.check_in " +
-      "AND t.check_out = watches.check_out AND t.camping = watches.camping AND t.length = watches.length)").bind(email, chosen.salt),
   ]);
   if (first) accountMade(env);
-  const { secret } = await newSession(env, email);
-  return [sessionCookie(secret, LOGGED_IN_DAYS * 86400)];
-}
-
-function withCookies(response, cookies) {
-  for (const cookie of cookies) response.headers.append("Set-Cookie", cookie);
-  return response;
 }
 
 // A link to set a password: a random secret, kept only as its hash, that works once within SETUP_LINK_MINUTES.
@@ -593,7 +543,9 @@ async function accountApi(request, url, env) {
   }
   if (method === "GET" && pathname === "/account") return currentAccount(request, env);
   if (method === "POST" && pathname === "/account/login") return logIn(env, body);
-  if (method === "POST" && pathname === "/account/signup") return signUp(env, body);
+  if (method === "POST" && pathname === "/account/signup") return signUp(request, env, body);
+  if (method === "POST" && pathname === "/account/verify") return verifyAddress(request, env, body);
+  if (method === "POST" && pathname === "/account/resend") return resendLink(request, env);
   if (method === "POST" && pathname === "/account/logout") return logOut(request, env);
   if (method === "POST" && pathname === "/account/alert") return changeAlert(request, env, body);
   if (method === "POST" && pathname === "/account/setup") return checkSetup(env, body);
@@ -606,6 +558,8 @@ async function accountApi(request, url, env) {
 const RELOAD = "Something went wrong. Reload the page and try again.";
 const PAUSED = `Too many wrong passwords for this address. Wait ${LOGIN_PAUSE_MINUTES} minutes, or set a new one from the link in any CampSwoop email.`;
 const EXPIRED_LINK = "That link has expired. Open the link in any CampSwoop email and choose Create a login (or Set a new password) again.";
+const EXPIRED_VERIFY = "That link has expired or was used already.";
+const ENDED = "Your login has ended. Log in again.";
 
 // The logged-in address and when its login ends, from a cookie that matches an unexpired session of the address's
 // login. A browser logged in to a sign-up (claim) isn't, here: it can't see or change the address's alerts.
@@ -617,12 +571,12 @@ async function session(request, env) {
 }
 
 // Not being logged in is an ordinary answer here (the page shows the login form), not an error. A browser logged in to
-// a sign-up whose address isn't confirmed yet gets its address and the alerts started from it (pending).
+// a sign-up whose email isn't verified yet gets the pending profile.
 async function currentAccount(request, env) {
   const login = await session(request, env);
   if (login) return json(await accountData(env, login));
   const claim = await claimHere(request, env);
-  return json(claim ? await pendingData(env, claim) : { email: null });
+  return json(claim ? pendingData(claim) : { email: null });
 }
 
 // What Your alerts shows: the address, when its login ends, and each alert as the list on /manage has it.
@@ -633,25 +587,15 @@ async function accountData(env, { email, expires }) {
   return { email, expires, alerts: results.map(w => alertItem(w, today)) };
 }
 
-// Logged in to a sign-up (pending): only the alerts started from it on campswoop.com, none of the address's others,
-// until an email confirms the address. A stranger who signs up with someone's address sees only what they started.
-async function pendingData(env, { email, expires, salt }) {
-  const { results } = await env.DB.prepare("SELECT * FROM watches WHERE email = ? AND signup = ? " +
-    "ORDER BY status IN ('stopped', 'ended'), check_in, created").bind(email, salt).all();
-  const today = todayEastern();
-  // For the profile's Verify your email: a confirm link is out for an alert started from the sign-up (waiting), or one
-  // went on from its email in another browser (on), which leaves this one still to open a CampSwoop email.
-  const has = status => results.some(w => w.status === status);
-  return { email, expires, pending: true, waiting: has("pending"), on: has("active"), alerts: results.map(w => alertItem(w, today, true)) };
-}
+// Logged in to a sign-up whose email isn't verified yet (pending): the address, and none of its alerts until the email
+// is verified. A stranger who signs up with someone else's address sees nothing of theirs.
+const pendingData = ({ email, expires }) => ({ email, expires, pending: true, alerts: [] });
 
 // One alert on Your alerts. Every alert is confirmed from its email, an account's too (the owner's rule), so one
-// waiting for that gets only Stop here. Before the address is confirmed (pending) Stop is the only button at all:
-// restarting would skip the email.
-function alertItem(w, today, pending = false) {
+// waiting for that gets only Stop here.
+function alertItem(w, today) {
   const state = watchState(w, today);
   if (w.status === "pending") Object.assign(state, { label: "Confirm it from the email we sent", actions: ["stop"] });
-  if (pending) state.actions = state.live ? ["stop"] : [];
   return { id: w.id, name: displayName(w.name), stay: describeStay(w), rig: rig(w), ...state };
 }
 
@@ -664,25 +608,23 @@ async function logIn(env, body) {
     await env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(tries).run();
     return startSession(env, email);
   }
-  // The password of a sign-up waiting for its address to be confirmed logs in to that sign-up: the address and the
-  // alerts started from it. Only whoever chose that password gets in, and it tells them nothing else about the address.
-  // It doesn't clear the wrong-password count, which would let a stranger's own sign-up reset the pause on someone's
-  // address.
-  const waiting = await waitingSignup(env, email, key);
-  if (waiting) return startClaim(env, email, waiting);
+  // The password of a sign-up waiting for its email to be verified logs in to that sign-up's pending profile. Only
+  // whoever chose that password gets in, and it tells them nothing about the address. It doesn't clear the
+  // wrong-password count, which would let a stranger's own sign-up reset the pause on someone's address.
+  if (await waitingSignup(env, email, key)) return startClaim(env, email);
   // A wrong password and an address without a login get the same answer and both count toward the pause, so neither
   // tells anyone whether the address uses CampSwoop.
   if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
   return json({ error: "That email and password don't match." }, 401);
 }
 
-// Sign Up on Your alerts: an address and the key the browser made from a password. CampSwoop emails only confirm links
-// and alerts, so nothing is sent. The password waits (signups) and this browser is logged in to it at once (a claim
-// session), seeing the address and the alerts started from it, none yet. A page opened from one of CampSwoop's emails,
-// in a browser logged in that way, proves the address and makes the password its login (turnOnSignup). A stranger who
-// signs up with someone else's address sees only what they start themselves. A new sign-up for an address replaces
-// the one waiting (logging out browsers logged in to that one), and the answer is the same for every address.
-async function signUp(env, body) {
+// Sign Up on Your alerts: an address and the key the browser made from a password. The password waits (signups), this
+// browser is logged in to it at once (a claim session) to a profile that says to verify the email, and the address
+// gets the email with the link that does (verifyAddress). Nothing of the address's alerts shows until then, so a
+// stranger who signs up with someone else's address sees nothing of theirs, and can't verify without that inbox. A new
+// sign-up for an address replaces the one waiting (logging out browsers logged in to that one), and a link already out
+// for the address works for the new one. The answer is the same for every address, with a login or without.
+async function signUp(request, env, body) {
   const email = cleanEmail(body.email), key = body.key;
   if (!validEmail(email)) return json({ error: "That email address doesn't look right." }, 400);
   if (typeof key !== "string" || !PASSWORD_KEY.test(key)) return json({ error: RELOAD }, 400);
@@ -691,17 +633,106 @@ async function signUp(env, body) {
     console.log(`Daily Sign Up limit reached (${MAX_SITE_SIGNUPS_PER_DAY})`);
     return json({ error: "CampSwoop has taken all the sign-ups it can today. Please try again tomorrow." }, 429);
   }
+  const ip = await ipHash(request, env);
+  const { send, problem } = await linkAllowed(env, email, ip);
+  if (problem) return json({ error: problem }, 429);
   const salt = randomId(16), now = new Date().toISOString();
+  const link = send ? await newVerifyLink(env, email, ip) : null;
   await env.DB.batch([
     env.DB.prepare("INSERT INTO signups (email, salt, hash, created) VALUES (?1, ?2, ?3, ?4) " +
       "ON CONFLICT(email) DO UPDATE SET salt = ?2, hash = ?3, created = ?4").bind(email, salt, await sha256(`${salt}:${key}`), now),
     env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
     tally(env, "signups"),
+    ...(link ? [link.insert] : []),
   ]);
+  if (link) {
+    const sent = await sendVerifyLink(env, email, link);
+    if (!sent.ok) return json({ error: sent.error }, 503);
+  }
   const count = (today || 0) + 1;
-  tellOwner(env, "New sign-up", async () => "Someone signed up on campswoop.com. It becomes an account once they confirm it " +
-    `from a CampSwoop email.\n${count} sign-up${count === 1 ? "" : "s"} today`);
-  return startClaim(env, email, { salt });
+  tellOwner(env, "New sign-up", async () => "Someone signed up on campswoop.com. It becomes an account once they verify their " +
+    `email.\n${count} sign-up${count === 1 ? "" : "s"} today`);
+  return startClaim(env, email);
+}
+
+// Whether to email a new link to verify an address: at most one every 10 minutes and MAX_VERIFY_EMAILS_PER_DAY a day to
+// each address, so nobody can flood an inbox with them (send: false, and recent when one went in the last 10 minutes:
+// every link from the last day still works, the newest included); MAX_SIGNUPS_PER_IP_PER_HOUR from one internet
+// address, and the day's share of sign-up emails (problem: why not). Links stay until they expire, even when they've
+// been used or the sign-up is deleted, so neither resets these counts.
+async function linkAllowed(env, email, ip) {
+  const now = Date.now(), ago = ms => new Date(now - ms).toISOString();
+  const [mine, fromIp] = (await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS n, MAX(created) AS last FROM sessions WHERE kind = 'verify' AND email = ? AND expires > ?")
+      .bind(email, ago(0)),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE kind = 'verify' AND ip = ? AND created > ?").bind(ip, ago(3600e3)),
+  ])).map(result => result.results[0]);
+  const recent = Boolean(mine.last && mine.last > ago(600e3));
+  if (recent || mine.n >= MAX_VERIFY_EMAILS_PER_DAY) return { send: false, recent };
+  if (fromIp.n >= MAX_SIGNUPS_PER_IP_PER_HOUR) return { problem: "That's a lot of sign-ups in a short time. Try again later." };
+  const problem = await signupEmailProblem(env);
+  return problem ? { problem } : { send: true };
+}
+
+// A link to verify an address: a random secret, kept only as its hash (the statement that saves it is `insert`), with
+// the hashed internet address that asked for it.
+async function newVerifyLink(env, email, ip) {
+  const secret = randomId(24), id = await sha256(secret), now = new Date();
+  return { secret, id, insert: env.DB.prepare("INSERT INTO sessions (id, kind, email, created, expires, ip) VALUES (?, 'verify', ?, ?, ?, ?)")
+    .bind(id, email, now.toISOString(), new Date(+now + VERIFY_LINK_HOURS * 3600e3).toISOString(), ip) };
+}
+
+// Emails a saved link; one that couldn't be sent is dropped, so it doesn't count toward the limits.
+async function sendVerifyLink(env, email, link) {
+  const hasLogin = await env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE email = ?").bind(email).first("ok");
+  const sent = await sendEmail(env, email, verifyEmail(env, link.secret, { hasLogin: Boolean(hasLogin) }));
+  if (!sent.ok) await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(link.id).run();
+  return sent;
+}
+
+// Send the link again, from the pending profile, within linkAllowed's limits.
+async function resendLink(request, env) {
+  const claim = await claimHere(request, env);
+  if (!claim) return json({ email: null, error: ENDED }, 401);
+  const ip = await ipHash(request, env);
+  const { send, recent, problem } = await linkAllowed(env, claim.email, ip);
+  if (!send) {
+    return json({ error: problem || (recent ? "We sent you one a few minutes ago. Give it a minute, and look in Promotions and Spam too."
+      : "We've sent all the links we can for now. The newest one in your inbox still works, or try again tomorrow.") }, 429);
+  }
+  const link = await newVerifyLink(env, claim.email, ip);
+  await link.insert.run();
+  const sent = await sendVerifyLink(env, claim.email, link);
+  return sent.ok ? json({ ...pendingData(claim), sent: true }) : json({ error: sent.error }, 503);
+}
+
+// The link in that email, opened on Your alerts (#verify=…). It proves the inbox, so it makes the password of the
+// sign-up waiting for the address its login (turnOnSignup): in a browser logged in to that sign-up straight away, and
+// anywhere else once the sign-up's password is typed (key), so that a stranger who signed up with someone else's
+// address can't have its owner turn it on with a tap. Without either it answers with the address and password: true,
+// for the page to ask. Wrong passwords count toward the address's pause, as logging in does.
+async function verifyAddress(request, env, { verify, key }) {
+  const id = await linkId(verify);
+  const email = id && await env.DB.prepare("SELECT email FROM sessions WHERE id = ? AND kind = 'verify' AND expires > ?")
+    .bind(id, new Date().toISOString()).first("email");
+  const chosen = email && await env.DB.prepare(`SELECT u.salt, u.hash FROM signups u WHERE u.email = ? AND ${KEPT_SIGNUP}`)
+    .bind(email, signupCutoff()).first();
+  if (!chosen) return json({ error: EXPIRED_VERIFY }, 404);
+  const claim = await claimHere(request, env);
+  if (claim?.email === email) {
+    await turnOnSignup(env, email, chosen);
+    return json(await accountData(env, claim)); // this browser's claim is a full login now
+  }
+  if (key === undefined) return json({ email, password: true });
+  if (typeof key !== "string" || !PASSWORD_KEY.test(key)) return json({ error: RELOAD }, 400);
+  const tries = await triesId(env, email);
+  if (await paused(env, tries)) return json({ error: PAUSED }, 429);
+  if (!safeEqual(await sha256(`${chosen.salt}:${key}`), chosen.hash)) {
+    if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
+    return json({ error: "That isn't the password you signed up with." }, 403);
+  }
+  await turnOnSignup(env, email, chosen);
+  return startSession(env, email);
 }
 
 // The sign-up waiting for an address, when the key is its password.
@@ -712,9 +743,9 @@ async function waitingSignup(env, email, key) {
 }
 
 // Logs this browser in to a waiting sign-up for LOGGED_IN_DAYS, as long as the sign-up is kept.
-async function startClaim(env, email, signup) {
+async function startClaim(env, email) {
   const login = await newSession(env, email, { kind: "claim" });
-  const response = json(await pendingData(env, { email, expires: login.expires, salt: signup.salt }));
+  const response = json(pendingData({ email, expires: login.expires }));
   response.headers.set("Set-Cookie", sessionCookie(login.secret, LOGGED_IN_DAYS * 86400));
   return response;
 }
@@ -774,7 +805,10 @@ async function logOut(request, env) {
 // gets the list as it is now.
 async function changeAlert(request, env, { id, action }) {
   const login = await session(request, env);
-  if (!login) return changePendingAlert(request, env, { id, action });
+  if (!login) { // a pending profile has no alerts to change
+    const claim = await claimHere(request, env);
+    return claim ? json(pendingData(claim)) : json({ email: null, error: ENDED }, 401);
+  }
   const watch = typeof id === "string" && await env.DB.prepare("SELECT * FROM watches WHERE id = ? AND email = ?").bind(id, login.email).first();
   let problem = "";
   if (watch && alertItem(watch, todayEastern()).actions.includes(action)) {
@@ -785,22 +819,12 @@ async function changeAlert(request, env, { id, action }) {
   return problem ? json({ ...data, error: problem }, 409) : json(data);
 }
 
-// The same, logged in to a sign-up: Stop, on an alert started from it.
-async function changePendingAlert(request, env, { id, action }) {
-  const claim = await claimHere(request, env);
-  if (!claim) return json({ email: null, error: "Your login has ended. Log in again." }, 401);
-  const watch = typeof id === "string" && await env.DB.prepare("SELECT * FROM watches WHERE id = ? AND email = ? AND signup = ?")
-    .bind(id, claim.email, claim.salt).first();
-  if (watch && action === "stop" && alertItem(watch, todayEastern(), true).actions.includes("stop")) await setStatus(env, watch.id, "stopped");
-  return json(await pendingData(env, claim));
-}
-
 // Change password on Your alerts, logged in: the current password first, so a browser someone else left logged in
 // can't take the login over; wrong ones count toward the same pause as logging in. Logs out every other browser and
 // drops a sign-up waiting for the address, as setting a password from an email's page does.
 async function changePassword(request, env, { current, key }) {
   const login = await session(request, env);
-  if (!login) return json({ email: null, error: "Your login has ended. Log in again." }, 401);
+  if (!login) return json({ email: null, error: ENDED }, 401);
   if ([current, key].some(k => typeof k !== "string" || !PASSWORD_KEY.test(k))) return json({ error: RELOAD }, 400);
   const tries = await triesId(env, login.email);
   if (await paused(env, tries)) return json({ error: PAUSED }, 429);
@@ -822,13 +846,13 @@ async function changePassword(request, env, { current, key }) {
 // Delete account on Your alerts: the password first, as for Change password, and wrong ones count toward the same
 // pause. Logged in, it deletes the address's login and every alert on it, email address and all, a sign-up waiting
 // for the address, and every browser's login (they're logged out). Logged in to a sign-up (pending), only that sign-up
-// and the alerts started from it: a stranger who signed up with someone's address can't touch the address's own login
-// or alerts, and the address's wrong-password count stays. Nothing is emailed; the alerts just stop, and the owner's
-// Discord hears of it.
+// and the browsers logged in to it: a stranger who signed up with someone's address can't touch the address's own
+// login or alerts, and the address's wrong-password count stays, as do the links out to verify it until they expire
+// (linkAllowed counts them). Nothing is emailed; the alerts just stop, and the owner's Discord hears of it.
 async function deleteAccount(request, env, { key }) {
   const login = await session(request, env);
   const claim = login ? null : await claimHere(request, env);
-  if (!login && !claim) return json({ email: null, error: "Your login has ended. Log in again." }, 401);
+  if (!login && !claim) return json({ email: null, error: ENDED }, 401);
   if (typeof key !== "string" || !PASSWORD_KEY.test(key)) return json({ error: RELOAD }, 400);
   const email = (login || claim).email, tries = await triesId(env, email);
   if (await paused(env, tries)) return json({ error: PAUSED }, 429);
@@ -837,28 +861,25 @@ async function deleteAccount(request, env, { key }) {
     if (await wrongTry(env, tries)) return json({ error: PAUSED }, 429);
     return json({ error: "That isn't your password." }, 403);
   }
-  const on = await (login
-    ? env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND status = 'active'").bind(email)
-    : env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND signup = ? AND status = 'active'").bind(email, claim.salt)).first("n");
-  await env.DB.batch(login ? [
-    env.DB.prepare("DELETE FROM watches WHERE email = ?").bind(email),
-    env.DB.prepare("DELETE FROM accounts WHERE email = ?").bind(email),
-    env.DB.prepare("DELETE FROM sessions WHERE email = ?").bind(email),
-    env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
-    env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(tries),
-  ] : [
-    env.DB.prepare("DELETE FROM watches WHERE email = ? AND signup = ?").bind(email, claim.salt),
-    env.DB.prepare("DELETE FROM signups WHERE email = ? AND salt = ?").bind(email, claim.salt),
-    env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
-  ]);
-  const alerts = on ? `, with ${on} alert${on === 1 ? "" : "s"} on` : "";
   if (login) {
+    const on = await env.DB.prepare("SELECT COUNT(*) AS n FROM watches WHERE email = ? AND status = 'active'").bind(email).first("n");
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM watches WHERE email = ?").bind(email),
+      env.DB.prepare("DELETE FROM accounts WHERE email = ?").bind(email),
+      env.DB.prepare("DELETE FROM sessions WHERE email = ?").bind(email),
+      env.DB.prepare("DELETE FROM signups WHERE email = ?").bind(email),
+      env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(tries),
+    ]);
     tellOwner(env, "Account deleted", async () => {
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first("n");
-      return `Someone deleted their CampSwoop account${alerts}.\n${n} account${n === 1 ? "" : "s"} now`;
+      return `Someone deleted their CampSwoop account${on ? `, with ${on} alert${on === 1 ? "" : "s"} on` : ""}.\n${n} account${n === 1 ? "" : "s"} now`;
     });
   } else {
-    tellOwner(env, "Sign-up deleted", async () => `Someone deleted a sign-up that wasn't confirmed yet${alerts}.`);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM signups WHERE email = ? AND salt = ?").bind(email, claim.salt),
+      env.DB.prepare("DELETE FROM sessions WHERE email = ? AND kind = 'claim'").bind(email),
+    ]);
+    tellOwner(env, "Sign-up deleted", async () => "Someone deleted a sign-up whose email wasn't verified yet.");
   }
   const response = json({ email: null, deleted: true });
   response.headers.set("Set-Cookie", sessionCookie("", 0));
@@ -867,7 +888,7 @@ async function deleteAccount(request, env, { key }) {
 
 // A link to set a password, opened on the page: which address it's for. Reading it doesn't use it up.
 async function checkSetup(env, { setup }) {
-  const id = await setupId(setup);
+  const id = await linkId(setup);
   const email = id && await env.DB.prepare("SELECT email FROM sessions WHERE id = ? AND kind = 'setup' AND expires > ?")
     .bind(id, new Date().toISOString()).first("email");
   if (!email) return json({ error: EXPIRED_LINK }, 404);
@@ -879,7 +900,7 @@ async function checkSetup(env, { setup }) {
 // the address (this password is the one that counts now), then logs this browser in.
 async function setPassword(env, { setup, key }) {
   if (typeof key !== "string" || !PASSWORD_KEY.test(key)) return json({ error: "Choose a password." }, 400);
-  const id = await setupId(setup), now = new Date().toISOString();
+  const id = await linkId(setup), now = new Date().toISOString();
   const email = id && await env.DB.prepare("DELETE FROM sessions WHERE id = ? AND kind = 'setup' AND expires > ? RETURNING email")
     .bind(id, now).first("email");
   if (!email) return json({ error: EXPIRED_LINK }, 404);
@@ -897,7 +918,8 @@ async function setPassword(env, { setup, key }) {
   return startSession(env, email);
 }
 
-const setupId = async secret => typeof secret === "string" && /^[\w-]{20,64}$/.test(secret) ? sha256(secret) : "";
+// The hash a link to set a password or verify an address is kept by, for a secret that could be one.
+const linkId = async secret => typeof secret === "string" && /^[\w-]{20,64}$/.test(secret) ? sha256(secret) : "";
 // login_tries is keyed by a hash of the address with a secret, so the table names nobody.
 const triesId = (env, email) => sha256(`login|${email}|${env.API_TOKEN}`);
 const cleanEmail = text => typeof text === "string" ? text.trim().toLowerCase().slice(0, 300) : "";
@@ -937,7 +959,8 @@ function tellOwner(env, title, text) {
   })().catch(error => console.log(`Message to the owner failed: ${error.message}`)));
 }
 
-// The owner's message for an address's first login, turned on from a sign-up or chosen on a page an email opened.
+// The owner's message for an address's first login, from a sign-up whose email was verified or chosen on a page an
+// email opened.
 const accountMade = env => tellOwner(env, "New account", async () => {
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first("n");
   return `Someone made a CampSwoop account.\n${n} account${n === 1 ? "" : "s"} now`;
@@ -963,12 +986,11 @@ async function activeWatches(env) {
     env.DB.prepare("UPDATE watches SET status = 'ended', updated = ? WHERE status = 'pending' AND created < ?").bind(now, cutoff),
     // Nobody needs a finished watch's address: delete the whole row FORGET_DAYS after it stopped or ended.
     env.DB.prepare("DELETE FROM watches WHERE status IN ('stopped', 'ended') AND updated < ?").bind(forget),
-    // A sign-up on the site needs no watch: it goes after SIGNUP_DAYS, unless an email confirms the address first or a
-    // watch was started from it (then it stays as long as that watch does), and browsers logged in to it go with it.
-    // Logins stay when the address's last watch is gone (people camp a few times a year); logged-in browsers and links
-    // to set a password go when they expire. Wrong-password counts are kept a day.
-    env.DB.prepare("DELETE FROM signups WHERE created < ? AND NOT EXISTS " +
-      "(SELECT 1 FROM watches w WHERE w.email = signups.email AND w.signup = signups.salt)").bind(signupCutoff()),
+    // A sign-up on the site needs no watch: it goes after SIGNUP_DAYS unless its email is verified first, and browsers
+    // logged in to it go with it. Logins stay when the address's last watch is gone (people camp a few times a year);
+    // logged-in browsers and links to set a password or verify an address go when they expire. Wrong-password counts
+    // are kept a day.
+    env.DB.prepare("DELETE FROM signups WHERE created < ?").bind(signupCutoff()),
     env.DB.prepare("DELETE FROM sessions WHERE expires < ? OR (kind = 'claim' AND email NOT IN (SELECT email FROM signups))").bind(now),
     env.DB.prepare("DELETE FROM login_tries WHERE first < ? AND (paused_until IS NULL OR paused_until < ?)")
       .bind(new Date(Date.now() - 86400e3).toISOString(), now),
@@ -1058,6 +1080,32 @@ function confirmationEmail(env, watch) {
   ], { kicker: "Confirm your alert", preheader: `Tap to confirm your alert for ${name}, ${shortDates(watch)}.` }) +
     emailFooter(`Didn't sign up? Ignore this email and you won't hear from us again.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
   return { subject, text, html };
+}
+
+// The one email for an account: the link that verifies a sign-up's address, opening Your alerts (the secret travels
+// after #, so no server sees it). Nothing in it comes from the request. For an address that has a login already, it
+// says the new password replaces that one, so an owner who didn't sign up again knows to ignore it.
+function verifyEmail(env, secret, { hasLogin }) {
+  const url = `${env.SITE}/alerts/#verify=${secret}`;
+  const then = hasLogin ? "The password you just chose then replaces the one your login has now."
+    : "Then you can see and manage all your alerts on campswoop.com, any time.";
+  const works = `The link works for ${VERIFY_LINK_HOURS} hours. Opened on another device, it asks for the password you chose.`;
+  const text = [
+    "Tap this link to verify your email and turn on your CampSwoop login:", url, "", then, "", works, "",
+    "Found this in Promotions or Spam? Move it to your inbox (Primary, in Gmail) so your alerts land there too.", "",
+    "Didn't sign up? Ignore this email and nothing changes.", "", "CampSwoop · campswoop.com",
+  ].join("\n");
+  const html = emailHtml([
+    `<p class="cs-big" style="margin:0 0 14px;font-family:${EMAIL_FONT};font-size:32px;line-height:1.15;font-weight:700;color:#f4efe6">${
+      hasLogin ? "Use your new password" : "Turn on your account"}</p>`,
+    para(`Tap the button to verify this address. ${then}`),
+    button(url, "Verify my email"),
+    rule(),
+    para(works, "font-size:16px"),
+    para(`<strong style="color:#f4efe6">Found this in Promotions or Spam?</strong> Move it to your inbox (Primary, in Gmail) so your alerts land there too.`, "font-size:16px"),
+  ], { kicker: "Verify your email", preheader: "Tap to verify your email and turn on your CampSwoop login." }) +
+    emailFooter(`Didn't sign up? Ignore this email and nothing changes.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
+  return { subject: "Verify your email for CampSwoop", text, html };
 }
 
 function withFooter(env, watch, { subject, text, html }) {
@@ -1170,12 +1218,12 @@ async function stats(url, env) {
   const list = rows => `<dl class="facts">${rows.map(([label, value]) =>
     `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
   return page(env, "CampSwoop Numbers", `<p class="lead">Counted since ${esc(dayName(since))}, ${since.slice(0, 4)}. An account is
-    made when someone's sign-up is confirmed from a CampSwoop email, or they choose a password on a page one opened.</p>
+    made when someone verifies the email of their sign-up, or chooses a password on a page a CampSwoop email opened.</p>
     ${list([
       ["Accounts made", span(made)],
       ["Sign-ups on the site", span(joined)],
       ["Accounts now", String(accounts[0].n)],
-      ["Not confirmed yet", several(waiting[0].n, "sign-up")],
+      ["Not verified yet", several(waiting[0].n, "sign-up")],
       ["Logged-in browsers", String(browsers[0].n)],
       ["Alerts on", `${watches[0].active || 0} for ${several(watches[0].people, "person", "people")} · ${watches[0].pending || 0} waiting to confirm`],
       ["Emails today", `${sent[0]?.count || 0} of ${DAILY_EMAIL_LIMIT}`],
@@ -1360,8 +1408,8 @@ function safeEqual(a, b) {
 }
 
 function corsHeaders(request, env) {
-  // The site itself, with or without www, and over http until GitHub Pages enforces https. Its sign-up sends the login
-  // cookie (a watch started while logged in to a sign-up is that sign-up's), so it may send credentials.
+  // The site itself, with or without www, and over http until GitHub Pages enforces https. Its pages may send their
+  // cookies along (credentials), though no answer here reads them.
   const origin = request.headers.get("Origin") || "";
   const host = new URL(env.SITE).host;
   const allowed = ["https", "http"].flatMap(scheme => [`${scheme}://${host}`, `${scheme}://www.${host}`]);

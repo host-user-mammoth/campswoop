@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Chivo+Mono:wght@400..500&family=Noto+Serif+Display:wdth,wght@75..90,400&display=swap">
-<link rel="stylesheet" href="/assets/site.css?v=20261205q">
+<link rel="stylesheet" href="/assets/site.css?v=20261205r">
 </head>
 <body class="account-page">
 
@@ -67,18 +67,21 @@
       <button class="btn btn-ember" id="login-button" type="submit">Log in</button>
     </form>
     <p class="account-switch">No account? <a class="link" href="#signup" id="signup-link">Sign Up</a></p>
-    <!-- CampSwoop emails only confirm links and alerts, so a forgotten password is set again from those pages. -->
+    <!-- A forgotten password: Sign Up again (verifying the email makes the new one the login), or Set a new password on
+         a page an alert's email opens. -->
     <div class="account-help">
-      <p><b>Forgot your password?</b> The link in any CampSwoop email opens a page with Set a new password.</p>
+      <p><b>Forgot your password?</b> Sign up again with the same email and a new one, then verify it from the email we
+        send. The link in any CampSwoop alert email also opens a page with Set a new password.</p>
     </div>
   </section>
 
-  <!-- No email is sent for this. Signing up logs this browser in at once; the address's alerts show once a page opened
-       from a CampSwoop email, in a browser logged in this way, confirms the address. -->
+  <!-- Signing up logs this browser in at once, to a profile that says to verify the email; the email CampSwoop sends has
+       the link that does, and then the address's alerts show here. -->
   <section id="view-signup" aria-labelledby="signup-title" hidden>
     <p class="account-kicker">Your alerts</p>
     <h1 id="signup-title" tabindex="-1">Sign Up</h1>
-    <p class="account-lead">Make a login to see and manage all your CampSwoop alerts here.</p>
+    <p class="account-lead">Make a login to see and manage all your CampSwoop alerts here. We'll email you a link to verify
+      your address.</p>
     <form class="account-form" id="signup-form" method="post" novalidate>
       <label class="field-label" for="signup-email">Email</label>
       <input class="field" id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none"
@@ -115,23 +118,43 @@
     </form>
   </section>
 
+  <!-- The link from Sign Up's email, opened in a browser that isn't logged in to that sign-up: its password proves it's
+       whoever signed up, so the link alone can't turn on a sign-up someone else made with the address. -->
+  <section id="view-verify" aria-labelledby="verify-title" hidden>
+    <p class="account-kicker">Verify your email</p>
+    <h1 id="verify-title" tabindex="-1">One More Step</h1>
+    <p class="account-lead">Enter the password you chose when you signed up, and your account is on.</p>
+    <form class="account-form" id="verify-form" method="post" novalidate>
+      <label class="field-label" for="verify-email">Email</label>
+      <input class="field" id="verify-email" name="email" type="email" autocomplete="username" readonly>
+      <label class="field-label" for="verify-password">Password</label>
+      <div class="password">
+        <input class="field" id="verify-password" name="password" type="password" autocomplete="current-password" maxlength="200" required
+               aria-describedby="verify-error">
+        <button type="button" class="show-password" aria-controls="verify-password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="form-error" id="verify-error" hidden></p>
+      <button class="btn btn-ember" id="verify-button" type="submit">Verify my email</button>
+    </form>
+    <p class="account-switch">Forgot it? <a class="link" href="#signup" id="verify-signup">Sign up again</a></p>
+  </section>
+
   <section id="view-list" aria-labelledby="list-title" hidden>
     <p class="account-kicker">Profile</p>
     <h1 id="list-title" tabindex="-1">Your Alerts</h1>
     <p class="account-lead">For <b id="list-email"></b></p>
     <div class="result" id="list-note" role="status" hidden></div>
-    <!-- Logged in from Sign Up, before an email has verified the address: the list has only the alerts started while
-         logged in, and this says how to verify it. Sign Up sends no email, so it's a CampSwoop email opened in this
-         browser (account.js says which), which turns the account on and brings in the address's other alerts. -->
+    <!-- Logged in from Sign Up, before the email is verified: no list yet, just this (account.js adds the address). -->
     <div class="verify" id="list-pending" hidden>
       <p class="verify-label">One more step</p>
       <p class="verify-text" id="verify-text"></p>
-      <p class="verify-aside" id="verify-aside"></p>
+      <p class="verify-aside">Not in your inbox? Gmail often puts CampSwoop under Promotions, so look there and in Spam.</p>
+      <button type="button" class="link verify-resend" id="verify-resend">Send the link again</button>
     </div>
     <ul class="alert-list" id="alert-list" aria-labelledby="list-title"></ul>
     <p class="account-empty" id="alert-empty" hidden>No alerts right now. Start a watch and it shows up here.</p>
     <div class="account-actions">
-      <a class="btn btn-ember" href="/">Start a watch</a>
+      <a class="btn btn-ember" href="/" id="start-watch">Start a watch</a>
       <button type="button" class="link" id="change-link">Change password</button>
       <button type="button" class="link" id="logout">Log out</button>
     </div>
@@ -174,9 +197,9 @@
     <h1 id="delete-title" tabindex="-1">Delete Account</h1>
     <p class="account-lead">This deletes your login and every alert on your list, and logs you out on every device. It can't be
       undone.</p>
-    <!-- Logged in from Sign Up, before an email has confirmed the address: only the sign-up and its alerts go. -->
-    <p class="account-aside" id="delete-pending" hidden>Already getting CampSwoop emails? Those alerts aren't on your list and
-      stay on: each of their emails has a Stop these alerts link.</p>
+    <!-- Logged in from Sign Up, before the email is verified: only the sign-up goes. -->
+    <p class="account-aside" id="delete-pending" hidden>Your email isn't verified yet, so this deletes only your sign-up. Any
+      alerts this address already gets stay on: each of their emails has a Stop these alerts link.</p>
     <form class="account-form" id="delete-form" method="post" novalidate>
       <label class="field-label" for="delete-email">Email</label>
       <input class="field" id="delete-email" name="email" type="email" autocomplete="username" readonly>
@@ -204,6 +227,6 @@
   </div>
 </footer>
 
-<script src="/assets/account.js?v=20261205q"></script>
+<script src="/assets/account.js?v=20261205r"></script>
 </body>
 </html>

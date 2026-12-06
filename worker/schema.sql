@@ -14,28 +14,29 @@ CREATE TABLE IF NOT EXISTS watches (
   status TEXT NOT NULL DEFAULT 'pending', -- pending (not confirmed yet), active, stopped or ended
   created TEXT NOT NULL,
   updated TEXT NOT NULL,
-  ip TEXT,                                -- salted hash of the sign-up IP, for rate limits
-  signup TEXT                             -- salt of the sign-up it was started from, logged in before the address was confirmed
+  ip TEXT                                 -- salted hash of the sign-up IP, for rate limits
 );
 CREATE INDEX IF NOT EXISTS watches_by_email ON watches (email);
 CREATE INDEX IF NOT EXISTS watches_by_status ON watches (status);
 
 -- Emails sent per day (Eastern time), to stay under Resend's free daily limit. Under '<day> sign-ups' the day's
--- confirmation emails, and under '<day> owner' its messages to the owner's Discord.
+-- confirm and verify emails, and under '<day> owner' its messages to the owner's Discord.
 CREATE TABLE IF NOT EXISTS sends (
   day TEXT PRIMARY KEY,
   count INTEGER NOT NULL
 );
 
--- Your alerts on campswoop.com: logged-in browsers (a cookie, 30 days), browsers logged in to a sign-up whose address
--- isn't confirmed yet (claim: the same cookie, while the sign-up waits) and links to set a password (one use, within an
--- hour). Only SHA-256 hashes of their secrets are kept; browser and setup rows go when they expire.
+-- Your alerts on campswoop.com: logged-in browsers (a cookie, 30 days), browsers logged in to a sign-up whose email
+-- isn't verified yet (claim: the same cookie, while the sign-up waits), links to set a password (setup: one use, within
+-- an hour) and links that verify a sign-up's email (verify: a day, kept that long even once used, as they count toward
+-- the limits on sending them). Only SHA-256 hashes of their secrets are kept; rows go when they expire.
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,                    -- SHA-256 of the secret in the cookie or the link
-  kind TEXT NOT NULL,                     -- browser, claim or setup
+  kind TEXT NOT NULL,                     -- browser, claim, setup or verify
   email TEXT NOT NULL,
   created TEXT NOT NULL,
-  expires TEXT NOT NULL
+  expires TEXT NOT NULL,
+  ip TEXT                                 -- verify: salted hash of the internet address that asked for it, for rate limits
 );
 CREATE INDEX IF NOT EXISTS sessions_by_email ON sessions (email);
 
@@ -65,9 +66,8 @@ CREATE TABLE IF NOT EXISTS requested_sites (
 );
 
 -- Sign Up on campswoop.com: the password, as a salted SHA-256 of the browser's key. Signing up logs the browser in
--- to it (a claim session) without the address's alerts; a page opened from a CampSwoop email in such a browser
--- confirms the address and makes it the login. One per address, the newest; kept a year, longer while a watch
--- started from it is kept.
+-- to it (a claim session) without the address's alerts and emails a link to verify the address, which makes it the
+-- login. One per address, the newest; kept a year.
 CREATE TABLE IF NOT EXISTS signups (
   email TEXT PRIMARY KEY,
   salt TEXT NOT NULL,
