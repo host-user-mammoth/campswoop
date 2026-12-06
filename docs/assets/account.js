@@ -1,20 +1,19 @@
 /* CampSwoop: Your alerts (campswoop.com/alerts/), the profile. Logs in to api.campswoop.com with an email and a
-   password, then lists every alert on the address with buttons to stop, confirm or restart each, changes the password
-   and deletes the account (each with the password again). Sign Up logs this browser in at once, to a profile with the
-   alerts started while logged in, until a page opened from a CampSwoop email, in this browser, confirms the address
-   and brings in the rest (CampSwoop sends no email of its own for it). The password never leaves this page: it
-   becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address), and only the key is sent. A link to set
-   a password arrives as #setup=… (from Create a login on a page a CampSwoop email opened); it's read and taken out of
-   the address bar straight away. */
+   password, then lists every alert on the address with buttons to stop or restart each (an alert is confirmed from
+   its email, never here), changes the password and deletes the account (each with the password again). Sign Up logs
+   this browser in at once, to a profile with the alerts started while logged in, until a page opened from a CampSwoop
+   email, in this browser, confirms the address and brings in the rest (CampSwoop sends no email of its own for it).
+   The password never leaves this page: it becomes a key (PBKDF2, 600,000 rounds of SHA-256, salted with the address),
+   and only the key is sent. A link to set a password arrives as #setup=… (from Create a login on a page a CampSwoop
+   email opened); it's read and taken out of the address bar straight away. */
 "use strict";
 
 const API = "https://api.campswoop.com";
 const HINT = "campswoop-login"; // when this browser's login ends; till then app.js shows the header's Profile box
 const ROUNDS = 600000; // never change: every saved password's key depends on it, as on the address and NFKC below
 const MIN_PASSWORD = 8;
-const LABELS = { confirm: "Confirm", stop: "Stop", restart: "Restart" };
+const LABELS = { stop: "Stop", restart: "Restart" };
 const DONE = {
-  confirm: name => `Alerts for ${name} are on. We'll email you the moment a site opens.`,
   stop: name => `Alerts for ${name} are stopped.`,
   restart: name => `Alerts for ${name} are on again. We'll email you the moment a site opens.`,
 };
@@ -125,7 +124,7 @@ function render(data) {
     if (alert.actions.length) {
       const actions = element("div", "", "alert-actions");
       for (const action of alert.actions) {
-        const button = element("button", LABELS[action], action === "confirm" ? "btn btn-ember" : "btn btn-ghost");
+        const button = element("button", LABELS[action], "btn btn-ghost");
         Object.assign(button, { type: "button" });
         Object.assign(button.dataset, { id: alert.id, action });
         button.setAttribute("aria-label", `${LABELS[action]} alerts for ${alert.name}`);
@@ -141,14 +140,12 @@ function render(data) {
 
 // Verify your email, over a pending profile's list. Sign Up sends no email of its own, so it takes a CampSwoop email
 // opened in this browser: the confirm link of a watch started here (waiting), that link again once its alert went on
-// in another browser such as a phone (on: its page offers Turn on my login), or else a watch to start. Once the
-// account is on, watches started logged in go on at once: accounts don't confirm.
+// in another browser such as a phone (on: its page offers Turn on my login), or else a watch to start.
 function verifyPrompt({ email, waiting, on }) {
   $("verify-text").replaceChildren(element("b", "Verify your email to turn your account on."), " ", waiting
     ? `We emailed a confirm link to ${email}. Open it in this browser and tap Start my alerts.`
     : on ? "Open your confirm link again in this browser and tap Turn on my login."
-    : "Start a watch and we'll email you a confirm link. Open it in this browser and tap Start my alerts.",
-    " After that, watches you start while logged in go on right away.");
+    : "Start a watch and we'll email you a confirm link. Open it in this browser and tap Start my alerts.");
   const aside = $("verify-aside");
   aside.textContent = waiting ? "Not in your inbox? Gmail often puts CampSwoop under Promotions, so look there and in Spam."
     : on ? "" : "Already getting CampSwoop emails? Open All your alerts at the bottom of one, in this browser, and tap Turn on my login.";

@@ -474,8 +474,6 @@ $("watch").addEventListener("submit", async event => {
   box.hidden = false;
   box.textContent = result.ok ? result.message : result.error;
   if (result.ok) {
-    // Started logged in to the address's account: on already, and on Your alerts.
-    if (result.on) box.append(" ", Object.assign(document.createElement("a"), { className: "link", href: "/alerts/", textContent: "See Your alerts" }));
     // Going with friends: a link with everything but the email filled in.
     const share = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: "Share these dates" });
     share.addEventListener("click", () => shareDates(share));

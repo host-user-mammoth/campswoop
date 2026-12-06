@@ -176,24 +176,14 @@ async function signup(request, env) {
 
   let watch = same;
   const lastSent = same && same.updated;
-  // Started on campswoop.com in a browser logged in to this address's account (app.js sends the login cookie): the
-  // account proved the address already, so the watch goes on at once and its email only confirms it. Accounts don't
-  // confirm; without one, the email's confirm link is what starts the alert. Only from the site's own Origin, as
-  // /account takes nothing else (the login cookie is SameSite=Lax as well).
-  const account = request.headers.get("Origin") === env.SITE && (await session(request, env))?.email === email;
-  // Logged in to a sign-up for the address instead: a new watch is that sign-up's, so its profile shows it before the
-  // address is confirmed, and the confirm link opened in this browser verifies the address too, so the answer says
-  // where to open it.
-  const starter = account ? null : await signupHere(request, env, email);
+  // Started on campswoop.com in a browser logged in to a sign-up for this address (app.js sends the login cookie): a
+  // new watch is that sign-up's, so its profile shows it before the address is confirmed, and the confirm link opened
+  // in this browser verifies the address too, so the answer says where to open it.
+  const starter = await signupHere(request, env, email);
   const here = "Open it in this browser and tap Start my alerts: that also verifies your email and turns your account on.";
-  // Otherwise an address with an account confirms in the app: its email has no confirm link, only the way to Your
-  // alerts, where its owner logs in and taps Confirm. The answer here is the same either way, so it never tells anyone
-  // whether an address has an account.
-  const inApp = !account && !starter && Boolean(await env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE email = ?").bind(email).first("ok"));
-  // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes. An account's goes on.
-  if (watch && !account && watch.updated > ago(600e3)) {
-    return json({ ok: true, message: starter ? `We just sent a confirm link to ${email}. Check your inbox and spam folder. ${here}`
-      : `We just emailed ${email} to confirm this alert. Check your inbox and spam folder.` });
+  // Same pending sign-up again: resend the confirm email, but not more than every 10 minutes.
+  if (watch && watch.updated > ago(600e3)) {
+    return json({ ok: true, message: `We just sent a confirm link to ${email}. Check your inbox and spam folder.${starter ? ` ${here}` : ""}` });
   }
   // Confirmation emails stop at SIGNUP_EMAIL_LIMIT a day, so a flood of sign-ups can't use up the alerts' share.
   // Counted in sends under its own key beside the day's total.
@@ -214,9 +204,7 @@ async function signup(request, env) {
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(watch.id, watch.token, email, link, name, checkIn, checkOut, camping, length, "pending", now, now, ip, starter?.salt ?? null).run();
   }
-  const sent = account
-    ? await sendEmail(env, email, alertOnEmail(env, watch), unsubscribeHeaders(env, watch))
-    : await sendEmail(env, email, inApp ? confirmInAppEmail(env, watch) : confirmationEmail(env, watch));
+  const sent = await sendEmail(env, email, confirmationEmail(env, watch));
   if (!sent.ok) {
     // Don't let a failed send count as sent: drop a new sign-up, or let a repeat one try again right away.
     await (lastSent
@@ -224,13 +212,7 @@ async function signup(request, env) {
       : env.DB.prepare("DELETE FROM watches WHERE id = ?").bind(watch.id)).run();
     return json({ error: sent.error }, 503);
   }
-  if (account) {
-    const problem = await turnOn(env, watch); // which tells the owner, as a confirm link's tap does
-    if (problem) return json({ error: TURN_ON_PROBLEMS[problem] }, 409);
-    return json({ ok: true, on: true, message: `You're all set: your alert for ${displayName(watch.name)} is on, and we emailed you a confirmation.` });
-  }
-  return json({ ok: true, message: starter ? `Almost done: we emailed a confirm link to ${email}. ${here}`
-    : `Almost done: check your email at ${email} to confirm your alert.` });
+  return json({ ok: true, message: `Almost done: we emailed a confirm link to ${email}. ${starter ? here : "Tap it to start your alerts."}` });
 }
 
 // Counts links people paste from booking sites CampSwoop doesn't support yet, to decide what to add next.
@@ -533,11 +515,6 @@ async function turnOnSignup(request, env, email) {
     env.DB.prepare("DELETE FROM login_tries WHERE id = ?").bind(await triesId(env, email)),
   ]);
   if (first) accountMade(env);
-  // An account's watches need no confirming, so the ones started from this sign-up that still wait for their confirm
-  // links go on now too: this browser started them, and the email just proved it's the address's.
-  const { results: waiting } = await env.DB.prepare("SELECT * FROM watches WHERE email = ? AND signup = ? AND status = 'pending'")
-    .bind(email, chosen.salt).all();
-  for (const watch of waiting) await turnOn(env, watch);
   const { secret } = await newSession(env, email);
   return [sessionCookie(secret, LOGGED_IN_DAYS * 86400)];
 }
@@ -634,14 +611,13 @@ async function pendingData(env, { email, expires, salt }) {
   return { email, expires, pending: true, waiting: has("pending"), on: has("active"), alerts: results.map(w => alertItem(w, today, true)) };
 }
 
-// One alert on Your alerts. Before the address is confirmed (pending) the only button is Stop: confirming takes the
-// email, and restarting would skip it.
+// One alert on Your alerts. Every alert is confirmed from its email, an account's too (the owner's rule), so one
+// waiting for that gets only Stop here. Before the address is confirmed (pending) Stop is the only button at all:
+// restarting would skip the email.
 function alertItem(w, today, pending = false) {
   const state = watchState(w, today);
-  if (pending) {
-    if (w.status === "pending") state.label = "Confirm it from the email we sent";
-    state.actions = state.live ? ["stop"] : [];
-  }
+  if (w.status === "pending") Object.assign(state, { label: "Confirm it from the email we sent", actions: ["stop"] });
+  if (pending) state.actions = state.live ? ["stop"] : [];
   return { id: w.id, name: displayName(w.name), stay: describeStay(w), rig: rig(w), ...state };
 }
 
@@ -760,14 +736,14 @@ async function logOut(request, env) {
   return response;
 }
 
-// Stop, Confirm or Restart on Your alerts. A button pressed twice, or in a tab left open, just gets the list as it
-// is now.
+// Stop or Restart on Your alerts (confirming takes the email). A button pressed twice, or in a tab left open, just
+// gets the list as it is now.
 async function changeAlert(request, env, { id, action }) {
   const login = await session(request, env);
   if (!login) return changePendingAlert(request, env, { id, action });
   const watch = typeof id === "string" && await env.DB.prepare("SELECT * FROM watches WHERE id = ? AND email = ?").bind(id, login.email).first();
   let problem = "";
-  if (watch && watchState(watch).actions.includes(action)) {
+  if (watch && alertItem(watch, todayEastern()).actions.includes(action)) {
     if (action === "stop") await setStatus(env, watch.id, "stopped");
     else problem = TURN_ON_PROBLEMS[await turnOn(env, watch)] || "";
   }
@@ -1048,55 +1024,6 @@ function confirmationEmail(env, watch) {
   ], { kicker: "Confirm your alert", preheader: `Tap to confirm your alert for ${name}, ${shortDates(watch)}.` }) +
     emailFooter(`Didn't sign up? Ignore this email and you won't hear from us again.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
   return { subject, text, html };
-}
-
-// A watch for an address with an account, started without that login: its owner confirms it in the app, logged in to
-// Your alerts, where it waits on the list with a Confirm button. So no confirm link here, only the way there; left
-// unconfirmed, it ends on its own like any other.
-function confirmInAppEmail(env, watch) {
-  const name = displayName(watch.name), stay = describeStay(watch), profile = `${env.SITE}/alerts/`;
-  const subject = `Confirm your CampSwoop alert: ${name}, ${shortDates(watch)}`;
-  const text = [
-    "You have a CampSwoop account, so you confirm this alert on campswoop.com: log in to Your alerts and tap Confirm.", profile, "",
-    `Campground: ${name}`, `Stay: ${stay}`, `Camping in: ${rig(watch)}`, "",
-    "Once you confirm, CampSwoop checks every 5 minutes and emails you as soon as a site is free for every night of your stay.", "",
-    "Found this in Promotions or Spam? Move it to your inbox (Primary, in Gmail) so your alerts land there too.", "",
-    "Didn't sign up? Ignore this email and you won't hear from us again.", "", "CampSwoop · campswoop.com",
-  ].join("\n");
-  const html = emailHtml([
-    `<p class="cs-big" style="margin:0 0 8px;font-family:${EMAIL_FONT};font-size:32px;line-height:1.15;font-weight:700;color:#f4efe6">${esc(name)}</p>`,
-    para(`${esc(stay)}<br>Camping in: ${esc(rig(watch))}`),
-    button(profile, "Confirm in Your alerts"),
-    rule(),
-    para("You have a CampSwoop account, so you confirm this alert on campswoop.com: log in to Your alerts and tap Confirm. Once you do, CampSwoop checks every 5 minutes and emails you the moment one site is free for every night of your stay.", "font-size:16px"),
-    para(`<strong style="color:#f4efe6">Found this in Promotions or Spam?</strong> Move it to your inbox (Primary, in Gmail) so your alerts land there too.`, "font-size:16px"),
-  ], { kicker: "Confirm your alert", preheader: `Log in to Your alerts to confirm your alert for ${name}, ${shortDates(watch)}.` }) +
-    emailFooter(`Didn't sign up? Ignore this email and you won't hear from us again.<br>${emailLink(env.SITE, "campswoop.com", "#8f877c")}`);
-  return { subject, text, html };
-}
-
-// A watch started on campswoop.com logged in to the address's account is on already (the account proved the address),
-// so its email only confirms it: nothing to tap, the alerts' own footer (Stop these alerts, All your alerts), and a
-// button to Your alerts on the site. The name comes from the booking site, as in every email.
-function alertOnEmail(env, watch) {
-  const name = displayName(watch.name), stay = describeStay(watch), profile = `${env.SITE}/alerts/`;
-  const subject = `Your CampSwoop alert is on: ${name}, ${shortDates(watch)}`;
-  const text = [
-    "Your alert is on. You started it on campswoop.com, logged in, so there's nothing to confirm.", "",
-    `Campground: ${name}`, `Stay: ${stay}`, `Camping in: ${rig(watch)}`, "",
-    "CampSwoop checks every 5 minutes and emails you as soon as a site is free for every night of your stay.", "",
-    `See and manage your alerts on campswoop.com: ${profile}`, "",
-    "Found this in Promotions or Spam? Move it to your inbox (Primary, in Gmail) so your alerts land there too.",
-  ].join("\n");
-  const html = emailHtml([
-    `<p class="cs-big" style="margin:0 0 8px;font-family:${EMAIL_FONT};font-size:32px;line-height:1.15;font-weight:700;color:#f4efe6">${esc(name)}</p>`,
-    para(`${esc(stay)}<br>Camping in: ${esc(rig(watch))}`),
-    button(profile, "See your alerts"),
-    rule(),
-    para("You started this alert on campswoop.com, logged in, so there's nothing to confirm. CampSwoop checks every 5 minutes and emails you the moment one site is free for every night of your stay.", "font-size:16px"),
-    para(`<strong style="color:#f4efe6">Found this in Promotions or Spam?</strong> Move it to your inbox (Primary, in Gmail) so your alerts land there too.`, "font-size:16px"),
-  ], { kicker: "Alert confirmed", preheader: `Your alert for ${name}, ${shortDates(watch)} is on.` });
-  return withFooter(env, watch, { subject, text, html });
 }
 
 function withFooter(env, watch, { subject, text, html }) {
